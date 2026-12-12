@@ -1,0 +1,148 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --theme-primary: #0066CC;
+    --theme-secondary: #2B85E4;
+    --theme-border: #0066CC;
+    --theme-surface: #EFF6FF;
+    --color-primary: var(--theme-primary);
+    --color-primary-hover: var(--theme-secondary);
+    --color-primary-soft: var(--theme-surface);
+    --accent: 0 102 204;
+    --accent-hover: 43 133 228;
+    --accent-text: 0 102 204;
+    --accent-contrast: 255 255 255;
+    --accent-secondary: 43 133 228;
+    --accent-soft: 239 246 255;
+    color: #1d1d1f;
+    background: #f5f5f7;
+    color-scheme: light;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+    background:
+      radial-gradient(48rem 30rem at 6% -10%, rgb(var(--accent) / 0.10), transparent 62%),
+      radial-gradient(42rem 26rem at 102% -6%, rgb(var(--accent-secondary) / 0.08), transparent 60%),
+      radial-gradient(46rem 32rem at 50% 116%, rgb(var(--accent) / 0.05), transparent 64%),
+      #f2f3f7;
+    background-attachment: fixed;
+  }
+
+  button,
+  input {
+    font: inherit;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible {
+    outline: 3px solid rgb(var(--accent) / 0.22);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    color: #1d1d1f;
+    background: rgb(var(--accent) / 0.16);
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-2xl border border-white/60 bg-white/55 shadow-[0_12px_40px_rgba(15,23,42,0.07),inset_0_1px_0_rgba(255,255,255,0.6)];
+    backdrop-filter: blur(24px) saturate(130%);
+    -webkit-backdrop-filter: blur(24px) saturate(130%);
+  }
+
+  .panel-icon {
+    @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/10 text-accent-text;
+  }
+
+  .panel-icon svg {
+    @apply h-4 w-4;
+  }
+
+  .panel-action {
+    @apply flex items-center gap-1 whitespace-nowrap rounded-full border border-white/70 bg-white/60 px-2 py-1 text-[11px] font-medium text-slate-500 transition hover:bg-white/90 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  .panel-action svg {
+    @apply h-3 w-3;
+  }
+
+  .secondary-button {
+    @apply inline-flex h-9 items-center justify-center gap-2 rounded-xl border border-white/70 bg-white/65 px-3.5 text-[13px] font-medium text-slate-700 transition hover:border-white hover:bg-white/90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .primary-button {
+    @apply inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-accent px-4 text-sm font-medium text-accent-contrast shadow-[0_4px_12px_rgb(var(--accent)/0.18)] transition hover:bg-accent-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:shadow-none disabled:opacity-45;
+  }
+
+  .field-label {
+    @apply mb-2 block text-xs font-medium text-slate-600;
+  }
+
+  .text-input {
+    @apply h-10 w-full rounded-xl border border-white/70 bg-white/70 px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 hover:border-white focus:border-accent focus:ring-4 focus:ring-accent/10 disabled:bg-white/40;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+}
+
+@layer utilities {
+  .scrollbar-subtle {
+    scrollbar-color: #d2d2d7 transparent;
+    scrollbar-width: thin;
+  }
+
+  .scrollbar-subtle::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+
+  .scrollbar-subtle::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: #d2d2d7;
+  }
+
+  .animate-enter {
+    animation: enter 0.35s ease-out both;
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
