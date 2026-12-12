@@ -50,6 +50,7 @@ export default function App() {
   const [cacheCleaning, setCacheCleaning] = useState(false);
   const [cacheNotice, setCacheNotice] = useState('');
   const [sourceRevision, setSourceRevision] = useState(0);
+  const [removedFiles, setRemovedFiles] = useState<Set<string>>(new Set());
   const progressRef = useRef<HTMLDivElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
 
@@ -66,6 +67,10 @@ export default function App() {
     const timeout = window.setTimeout(() => setCacheNotice(''), 5000);
     return () => window.clearTimeout(timeout);
   }, [cacheNotice]);
+
+  useEffect(() => {
+    setRemovedFiles(new Set());
+  }, [source?.upload_id]);
 
   useEffect(() => {
     if (notice?.type !== 'success') return;
@@ -307,6 +312,13 @@ export default function App() {
       const response = await api.cleanup(jobId, fileIds);
       results = response.results;
       setSelected(new Set());
+      const removed = response.results
+        .filter((result) => result.status === 'completed')
+        .flatMap((result) => [result.name, result.source_path])
+        .filter((key): key is string => Boolean(key));
+      if (removed.length > 0) {
+        setRemovedFiles((current) => new Set([...current, ...removed]));
+      }
     } catch (reason) {
       setError(`清理失败：${getErrorMessage(reason)}`);
       setCleaning(false);
@@ -389,12 +401,12 @@ export default function App() {
               onClick={() => setCacheConfirmOpen(true)}
               title="清理项目缓存与本机扫描数据"
               aria-label="清理缓存"
-              className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-slate-500 transition hover:bg-white/80 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex h-8 items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/70 px-2.5 text-xs font-medium text-slate-600 transition hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <Eraser className="h-3.5 w-3.5" />
+              <Eraser className="h-3.5 w-3.5 text-slate-400" />
               <span className="hidden md:inline">清理缓存</span>
             </button>
-            <div className="flex items-center gap-2 rounded-full border border-slate-200/80 bg-white/70 px-2.5 py-1.5 text-[11px] font-medium text-slate-500 sm:px-3">
+            <div className="flex h-8 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 text-[11px] font-medium text-emerald-600">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
               <span className="hidden sm:inline">本地处理</span>
             </div>
@@ -431,8 +443,8 @@ export default function App() {
           </div>
         )}
 
-        <div className="grid items-stretch gap-4 sm:grid-cols-[1.18fr_1fr]">
-          <SourcePanel key={sourceRevision} disabled={busy} onSourceChange={setSource} />
+        <div className="grid items-stretch gap-4 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+          <SourcePanel key={sourceRevision} disabled={busy} removedFiles={removedFiles} onSourceChange={setSource} />
           <ScanConfigPanel
             config={config}
             sourceReady={source !== null}

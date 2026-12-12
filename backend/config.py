@@ -19,8 +19,10 @@ class Settings:
         self.thumbnails_dir = self.data_dir / "thumbnails"
         self.frontend_dist = ROOT_DIR / "frontend" / "dist"
         self.supported_extensions = {
-            ".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".mts", ".m2ts",
-            ".mpg", ".mpeg", ".wmv", ".flv", ".ts", ".3gp",
+            ".mp4", ".m4v", ".mov", ".qt", ".mkv", ".webm", ".avi", ".divx",
+            ".wmv", ".asf", ".flv", ".f4v", ".3gp", ".3g2", ".ogv",
+            ".mpg", ".mpeg", ".mpe", ".m1v", ".m2v", ".vob", ".ts", ".mts",
+            ".m2ts", ".m2t", ".trp", ".tod", ".mxf", ".dv", ".rmvb", ".rm",
         }
         for directory in (
             self.data_dir,

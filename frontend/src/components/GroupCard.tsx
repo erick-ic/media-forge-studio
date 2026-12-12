@@ -149,16 +149,6 @@ export default function GroupCard({ group, index, selected, disabled, onToggle, 
                   >
                     <Play className="h-3.5 w-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    disabled={disabled || cleaned}
-                    onClick={() => onOpen(member.file_id, 'reveal')}
-                    title="在文件管理器中显示检验文件"
-                    aria-label={`在文件管理器中显示 ${member.name}`}
-                    className="flex h-7 w-7 items-center justify-center rounded-[7px] text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 sm:rounded-lg"
-                  >
-                    <FolderOpen className="h-3.5 w-3.5" />
-                  </button>
                 </div>
               </div>
 

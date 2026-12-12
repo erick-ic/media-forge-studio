@@ -12,7 +12,7 @@ interface ConfirmDialogProps {
 const COPY = {
   cleanup: {
     title: '确认移入回收站',
-    effect: '将选中文件移动到系统回收站，清空回收站后才会释放磁盘空间。',
+    effect: '将选中的原始视频移入系统回收站，并直接删除上传目录中的检验副本；原始视频可通过系统文件管理器恢复。',
     footnote: '每个重复组至少保留一个文件。',
     confirmLabel: '移入回收站',
     busyLabel: '正在处理…',

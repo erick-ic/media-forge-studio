@@ -1,10 +1,9 @@
-export interface UploadSource {
+export interface ScanSource {
   type: 'upload';
   upload_id: string;
 }
 
-export type ScanSource = UploadSource;
-export type FileOpenAction = 'open' | 'reveal' | 'source';
+export type FileOpenAction = 'open' | 'source';
 
 export interface ScanConfig {
   mode: 'fast';
@@ -18,6 +17,17 @@ export interface UploadResult {
   file_count: number;
   total_size: number;
   files: Array<{ name: string; size: number; source_path: string | null }>;
+}
+
+export interface UploadProgress {
+  upload_id: string;
+  status: string;
+  total_files: number;
+  copied_files: number;
+  total_bytes: number;
+  copied_bytes: number;
+  current_file: string | null;
+  error: string | null;
 }
 
 export interface ScanJob {
@@ -69,6 +79,8 @@ export interface DuplicateGroup {
 
 export interface CleanupResult {
   file_id: string;
+  name: string;
+  source_path: string | null;
   status: string;
   destination: string | null;
   error: string | null;

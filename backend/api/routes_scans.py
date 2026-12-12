@@ -155,8 +155,8 @@ def scan_frame(job_id: str, file_id: str, index: int, request: Request):
 
 @router.post("/{job_id}/files/{file_id}/open")
 def open_scanned_file(job_id: str, file_id: str, request: Request, action: str = "open"):
-    if action not in {"open", "reveal", "source"}:
-        raise HTTPException(status_code=400, detail="仅支持 open、reveal 或 source 操作")
+    if action not in {"open", "source"}:
+        raise HTTPException(status_code=400, detail="仅支持 open 或 source 操作")
     job = _job(request, job_id)
     row = request.app.state.repository.db.fetchone(
         """SELECT m.canonical_path FROM scan_job_files j
@@ -178,8 +178,7 @@ def open_scanned_file(job_id: str, file_id: str, request: Request, action: str =
     if not path.is_file():
         detail = "原始文件已不存在或已移动" if action == "source" else "文件已不存在，可能已被清理"
         raise HTTPException(status_code=404, detail=detail)
-    reveal = action in {"reveal", "source"}
-    command = ["open", "-R", str(path)] if reveal else ["open", str(path)]
+    command = ["open", "-R", str(path)] if action == "source" else ["open", str(path)]
     try:
         subprocess.Popen(command)
     except OSError as error:

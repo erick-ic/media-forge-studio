@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Request
 from send2trash import send2trash
 
 from backend.api.schemas import CleanupRequest
+from backend.core.sources import get_upload_source_paths
 
 
 router = APIRouter(prefix="/api/cleanup", tags=["cleanup"])
@@ -11,6 +12,7 @@ router = APIRouter(prefix="/api/cleanup", tags=["cleanup"])
 
 @router.post("")
 def cleanup_files(payload: CleanupRequest, request: Request):
+    settings = request.app.state.settings
     repository = request.app.state.repository
     job = repository.get_job(payload.job_id)
     if not job:
@@ -33,30 +35,53 @@ def cleanup_files(payload: CleanupRequest, request: Request):
         if active and active.issubset(selected):
             raise HTTPException(status_code=400, detail="每个重复组必须至少保留一个文件")
 
+    source_paths = {}
+    if job["source"]["type"] == "upload":
+        try:
+            source_paths = get_upload_source_paths(settings, job["source"]["upload_id"])
+        except ValueError:
+            source_paths = {}
+
     results = []
     for file_id in payload.file_ids:
         _, member = members[file_id]
-        source = Path(member["canonical_path"])
+        copy_path = Path(member["canonical_path"])
+        original = source_paths.get(member["name"])
         try:
-            if member["status"] != "active" or not source.is_file():
-                raise RuntimeError("文件不存在或已被清理")
-            send2trash(str(source))
-            destination = "系统回收站"
+            if member["status"] != "active":
+                raise RuntimeError("文件已被清理")
+            if original:
+                target = Path(original)
+                if not target.is_file():
+                    raise RuntimeError("原始文件已不存在或已移动")
+                send2trash(str(target))
+                destination = "系统回收站"
+                # 检验副本只是校验过程文件，从这里直接删除，不进入回收站
+                try:
+                    copy_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            else:
+                target = copy_path
+                if not target.is_file():
+                    raise RuntimeError("文件不存在或已被清理")
+                target.unlink()
+                destination = "检验副本已删除"
             repository.record_cleanup(
-                payload.job_id, file_id, payload.action, str(source), destination,
+                payload.job_id, file_id, payload.action, str(target), destination,
                 "completed", None,
             )
             results.append({
-                "file_id": file_id, "status": "completed",
-                "destination": destination, "error": None,
+                "file_id": file_id, "name": member["name"], "source_path": original,
+                "status": "completed", "destination": destination, "error": None,
             })
         except Exception as error:
             repository.record_cleanup(
-                payload.job_id, file_id, payload.action, str(source),
+                payload.job_id, file_id, payload.action, str(copy_path),
                 None, "failed", str(error),
             )
             results.append({
-                "file_id": file_id, "status": "failed",
-                "destination": None, "error": str(error),
+                "file_id": file_id, "name": member["name"], "source_path": original,
+                "status": "failed", "destination": None, "error": str(error),
             })
     return {"results": results}

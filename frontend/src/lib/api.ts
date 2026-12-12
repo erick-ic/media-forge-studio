@@ -65,8 +65,15 @@ function jsonBody(value: unknown): RequestInit {
 }
 
 export const api = {
-  importNativeVideos() {
-    return request<UploadResult>('/uploads/native', { method: 'POST' });
+  importNativeVideos(uploadId: string) {
+    return request<UploadResult>(
+      `/uploads/native?upload_id=${encodeURIComponent(uploadId)}`,
+      { method: 'POST' },
+    );
+  },
+
+  uploadEventsPath(uploadId: string) {
+    return `/api/uploads/${encodeURIComponent(uploadId)}/events`;
   },
 
   clearCaches() {

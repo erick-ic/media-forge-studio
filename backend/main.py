@@ -11,6 +11,7 @@ from backend.core.pipeline import ScanPipeline
 from backend.db.database import Database
 from backend.db.repositories import Repository
 from backend.services.events import EventBus
+from backend.services.uploads import UploadTracker
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -27,6 +28,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.database = Database(settings.database_path)
     app.state.repository = Repository(app.state.database)
     app.state.events = EventBus()
+    app.state.upload_tracker = UploadTracker()
     app.state.pipeline = ScanPipeline(app.state.repository, settings, app.state.events)
     app.state.scan_executor = ThreadPoolExecutor(max_workers=2)
 

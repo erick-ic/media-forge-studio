@@ -17,6 +17,10 @@ class FrameSample:
 
 
 class FrameExtractor:
+    # 部分视频的容器时长晚于真实末帧，靠近结尾的时间点可能取不到画面，按绝对与相对偏移回退重试
+    RETRY_OFFSETS = (0.0, 1.5, 4.0, 8.0)
+    RETRY_FRACTIONS = (0.9, 0.8)
+
     def __init__(self, thumbnails_root: Path) -> None:
         self.thumbnails_root = thumbnails_root
 
@@ -52,6 +56,29 @@ class FrameExtractor:
         except Exception as error:
             raise RuntimeError("FFmpeg 返回了无法解析的图像") from error
 
+    @classmethod
+    def _retry_positions(cls, timestamp: float):
+        tried: set[float] = set()
+        for offset in cls.RETRY_OFFSETS:
+            position = max(0.0, round(timestamp - offset, 3))
+            if position not in tried:
+                tried.add(position)
+                yield position
+        for fraction in cls.RETRY_FRACTIONS:
+            position = round(timestamp * fraction, 3)
+            if position > 0 and position not in tried:
+                tried.add(position)
+                yield position
+
+    def _sample(self, path: Path, timestamp: float, hardware: bool) -> Image.Image:
+        last_error: RuntimeError | None = None
+        for position in self._retry_positions(timestamp):
+            try:
+                return self._image(self._decode(path, position, hardware))
+            except RuntimeError as error:
+                last_error = error
+        raise last_error or RuntimeError("FFmpeg 未返回有效视频帧")
+
     def extract(self, path: Path, file_id: str, duration: float,
                 frame_count: int, cancel_event=None) -> tuple[list[FrameSample], str, list[str]]:
         check_cancelled(cancel_event)
@@ -60,25 +87,38 @@ class FrameExtractor:
         hardware = True
         warnings: list[str] = []
         samples: list[FrameSample] = []
+        last_image: Image.Image | None = None
         for index in range(frame_count):
             check_cancelled(cancel_event)
             position = (index + 0.5) / frame_count
             timestamp = min(max(0.0, duration * position), max(0.0, duration - 0.05))
+            image: Image.Image | None = None
+            last_error: RuntimeError | None = None
             try:
-                data = self._decode(path, timestamp, hardware)
-                image = self._image(data)
-            except RuntimeError:
+                image = self._sample(path, timestamp, hardware)
+            except RuntimeError as error:
                 check_cancelled(cancel_event)
-                if not hardware:
-                    raise
-                hardware = False
-                warnings.append("硬件解码失败，已自动切换为软件解码")
-                data = self._decode(path, timestamp, False)
-                image = self._image(data)
+                last_error = error
+                if hardware:
+                    try:
+                        image = self._sample(path, timestamp, False)
+                    except RuntimeError:
+                        image = None
+                    else:
+                        hardware = False
+                        warnings.append("硬件解码失败，已自动切换为软件解码")
+
+            if image is None:
+                # 文件被截断或片段损坏时，后面的时间点可能没有画面，沿用上一帧保证帧数一致
+                if last_image is None:
+                    raise last_error or RuntimeError("FFmpeg 未返回有效视频帧")
+                warnings.append(f"第 {index + 1} 帧无法读取，已沿用上一帧")
+                image = last_image
 
             check_cancelled(cancel_event)
             thumbnail = ImageOps.contain(image, (320, 180), Image.Resampling.LANCZOS)
             thumbnail.save(destination / f"{index:02d}.jpg", "JPEG", quality=82, optimize=True)
             gray = image.convert("L").resize((32, 32), Image.Resampling.LANCZOS)
             samples.append(FrameSample(index, position, timestamp, gray))
+            last_image = image
         return samples, "videotoolbox" if hardware else "software", warnings
