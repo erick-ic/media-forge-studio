@@ -125,8 +125,10 @@ export default function SourcePanel({ disabled, removedFiles, onSourceChange }: 
               ? <LoaderCircle className="mb-1.5 h-5 w-5 animate-spin text-accent-text" />
               : <UploadCloud className="mb-1.5 h-5 w-5 text-slate-400" />}
             <p className="text-[13px] font-medium text-slate-700">{copying ? '正在导入视频' : '尚未选择视频'}</p>
-            {copying && progress?.current_file && (
+            {copying && progress?.current_file ? (
               <p className="mt-1 w-full truncate text-[11px] text-slate-400" title={progress.current_file}>{progress.current_file}</p>
+            ) : !copying && (
+              <p className="mt-1 text-[11px] text-slate-400">可多选视频，或直接选择文件夹</p>
             )}
           </button>
         )}
@@ -152,7 +154,7 @@ export default function SourcePanel({ disabled, removedFiles, onSourceChange }: 
           onClick={() => (uploaded ? reselect() : void importVideos())}
           aria-label={copying
             ? `正在导入 ${progress?.copied_files ?? 0} / ${progress?.total_files ?? 0} 个视频`
-            : uploaded ? '重新选择视频' : '选择视频'}
+            : uploaded ? '重新选择视频' : '选择视频或文件夹'}
           className="primary-button relative w-full overflow-hidden rounded-lg"
         >
           {copying && (

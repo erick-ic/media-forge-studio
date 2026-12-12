@@ -24,6 +24,7 @@ from backend.services.uploads import TERMINAL_STATES
 router = APIRouter(prefix="/api", tags=["sources"])
 CHUNK_SIZE = 4 * 1024 * 1024
 PROGRESS_STEP = 16 * 1024 * 1024
+PICKER_TIMEOUT = 600
 
 
 @router.post("/sources/inspect")
@@ -82,14 +83,44 @@ async def upload_files(request: Request, files: list[UploadFile] = File(...)):
 
 
 def _native_picker_script(extensions: set[str]) -> str:
-    # 文件类型限定为影片与全部受支持的扩展名，使选择器里只能挑选视频
-    file_types = ["public.movie"] + sorted(extension.lstrip(".") for extension in extensions)
-    type_list = ", ".join(f'"{value}"' for value in file_types)
+    # 同一个对话框同时允许选择视频文件和文件夹；按扩展名过滤文件，并把文件夹类型一并放行
+    file_types = ", ".join(f'"{extension.lstrip(".")}"' for extension in sorted(extensions))
     return f"""
-set selectedFiles to choose file with prompt "选择要查重的视频" multiple selections allowed true of type {{{type_list}}}
+use framework "AppKit"
+use framework "UniformTypeIdentifiers"
+use scripting additions
+
+set theApp to current application's NSApplication's sharedApplication()
+theApp's setActivationPolicy:1
+theApp's activateIgnoringOtherApps:true
+
+set allowedTypes to current application's NSMutableArray's array()
+repeat with extensionName in {{{file_types}}}
+    set itemType to (current application's UTType's typeWithFilenameExtension:extensionName)
+    if itemType is not missing value then (allowedTypes's addObject:itemType)
+end repeat
+allowedTypes's addObject:(current application's UTTypeFolder)
+
+set panel to current application's NSOpenPanel's openPanel()
+panel's setCanChooseFiles:true
+panel's setCanChooseDirectories:true
+panel's setAllowsMultipleSelection:true
+panel's setCanCreateDirectories:false
+panel's setResolvesAliases:true
+panel's setMessage:"选择视频，或选择包含视频的文件夹"
+panel's setPrompt:"选择"
+panel's setAllowedContentTypes:allowedTypes
+panel's setLevel:8
+-- 同时加入所有桌面空间（含全屏），确保浏览器全屏时对话框依然可见
+panel's setCollectionBehavior:257
+if (panel's runModal()) is not 1 then error number -128
+set urlList to panel's URLs()
+set itemCount to (urlList's |count|()) as integer
 set output to ""
-repeat with selectedFile in selectedFiles
-    set output to output & (POSIX path of selectedFile) & linefeed
+repeat with index from 0 to itemCount - 1
+    -- 直接按下标取 NSURL，避免转成 AppleScript 文件引用后丢失 path 方法
+    set fileURL to (urlList's objectAtIndex:index)
+    set output to output & (fileURL's |path|() as text) & linefeed
 end repeat
 return output
 """
@@ -103,6 +134,10 @@ def _copy_with_progress(source: Path, target: Path, on_chunk) -> None:
     # 只同步时间戳：copystat 会连带复制 uchg 等不可变标记，导致检验副本无法删除
     info = source.stat()
     os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+
+def _folder_videos(folder: Path, extensions: set[str]) -> list[tuple[Path, int]]:
+    return [(video, video.stat().st_size) for video in discover_videos(folder, extensions)]
 
 
 @router.post("/uploads/native")
@@ -126,32 +161,39 @@ def upload_native_files(request: Request, upload_id: str | None = None):
             capture_output=True,
             text=True,
             check=False,
+            timeout=PICKER_TIMEOUT,
         )
+    except subprocess.TimeoutExpired:
+        fail("选择超时，请重新选择")
     except OSError:
         fail("无法打开系统文件选择器", 500)
     if completed.returncode != 0:
         message = completed.stderr.strip()
+
         if "-128" in message or "User canceled" in message or "用户已取消" in message:
             fail("已取消选择")
         fail(message or "系统文件选择器执行失败", 500)
 
     raw_paths = [line for line in completed.stdout.splitlines() if line.strip()]
     if not raw_paths:
-        fail("请选择要上传的视频")
+        fail("请选择视频或包含视频的文件夹")
     selected = []
     for raw_path in dict.fromkeys(raw_paths):
         try:
-            source = Path(raw_path).expanduser().resolve(strict=True)
+            candidate = Path(raw_path).expanduser().resolve(strict=True)
         except FileNotFoundError:
-            fail(f"文件不存在: {raw_path}")
-        if not source.is_file():
-            fail(f"选择对象不是文件: {source.name}")
-        if source.suffix.lower() not in settings.supported_extensions:
-            fail(f"不支持的视频格式: {source.name}")
-        size = source.stat().st_size
+            fail(f"路径不存在: {raw_path}")
+        if candidate.is_dir():
+            selected.extend(_folder_videos(candidate, settings.supported_extensions))
+            continue
+        if candidate.suffix.lower() not in settings.supported_extensions:
+            fail(f"不支持的视频格式: {candidate.name}")
+        size = candidate.stat().st_size
         if size == 0:
-            fail(f"文件为空: {source.name}")
-        selected.append((source, size))
+            fail(f"文件为空: {candidate.name}")
+        selected.append((candidate, size))
+    if not selected:
+        fail("没有找到受支持的视频")
 
     destination = settings.uploads_dir / upload_id
     destination.mkdir(parents=True, exist_ok=False)
@@ -181,7 +223,7 @@ def upload_native_files(request: Request, upload_id: str | None = None):
             tracker.update(current_file=source.name)
             _copy_with_progress(source, target, on_chunk)
             source_paths[target.name] = str(source)
-            uploaded.append({"name": source.name, "size": size, "source_path": str(source)})
+            uploaded.append({"name": target.name, "size": size, "source_path": str(source)})
             total_size += size
             tracker.update(copied_files=len(uploaded), copied_bytes=copied_bytes)
         write_upload_source_paths(destination, source_paths)
