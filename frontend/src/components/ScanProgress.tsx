@@ -24,24 +24,6 @@ interface ScanProgressProps {
   onStop: () => void;
 }
 
-const stageNames: Record<string, string> = {
-  pending: '等待调度',
-  queued: '等待调度',
-  initializing: '初始化任务',
-  scanning: '扫描视频文件',
-  metadata: '读取媒体信息',
-  extracting: '提取关键帧',
-  frames: '提取关键帧',
-  hashing: '计算内容指纹',
-  fingerprinting: '计算内容指纹',
-  comparing: '比对视频相似度',
-  matching: '比对视频相似度',
-  grouping: '整理重复分组',
-  finalizing: '汇总扫描结果',
-  completed: '扫描完成',
-  failed: '扫描失败',
-};
-
 export default function ScanProgress({ job, logs, active, connection, canStop, stopping, onStop }: ScanProgressProps) {
   const logContainer = useRef<HTMLDivElement>(null);
   const [showLogs, setShowLogs] = useState(false);
@@ -55,7 +37,7 @@ export default function ScanProgress({ job, logs, active, connection, canStop, s
   const cancelled = job ? isCancelledStatus(job.status) : false;
   const failed = job ? isFailedStatus(job.status) && !cancelled : false;
   const completed = job ? isSuccessfulStatus(job.status) : false;
-  const stage = job ? stageNames[job.stage] ?? job.stage.replace(/_/g, ' ') : '正在创建扫描任务';
+  const stage = job ? job.stage : '正在创建扫描任务';
 
   useEffect(() => {
     const element = logContainer.current;

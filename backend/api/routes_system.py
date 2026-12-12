@@ -26,7 +26,10 @@ def health():
 def cleanup_application_caches(request: Request):
     if request.url.hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise HTTPException(status_code=403, detail="仅允许从本机页面清理缓存")
-    if request.headers.get("x-vid-dedup-cache-cleanup") != "confirm":
+    confirmation = request.headers.get("x-media-dedup-cache-cleanup") or request.headers.get(
+        "x-vid-dedup-cache-cleanup"
+    )
+    if confirmation != "confirm":
         raise HTTPException(status_code=400, detail="缺少缓存清理确认")
     running = request.app.state.database.fetchone(
         "SELECT COUNT(*) AS count FROM scan_jobs WHERE status IN ('queued', 'running')"

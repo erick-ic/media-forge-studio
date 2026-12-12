@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { BadgeCheck, Check, Film, FolderOpen, ImageOff, Layers3, ListChecks, Play } from 'lucide-react';
+import { BadgeCheck, Check, Eye, Film, FolderOpen, Image as ImageIcon, ImageOff, Layers3, ListChecks, Play } from 'lucide-react';
 import { formatBitrate, formatDuration, formatSimilarity, formatSize } from '../lib/format';
-import type { DuplicateGroup, FileOpenAction, GroupMember } from '../types';
+import type { DuplicateGroup, FileOpenAction, GroupMember, MediaKind } from '../types';
 
 const LAYER_DESCRIPTIONS: Record<string, { label: string; description: string }> = {
   L1: {
@@ -14,7 +14,18 @@ const LAYER_DESCRIPTIONS: Record<string, { label: string; description: string }>
   },
 };
 
+function layerDescription(layer: string, kind: MediaKind) {
+  if (layer === 'L2' && kind === 'image') {
+    return {
+      label: '视觉画面相似',
+      description: '通过 pHash/dHash 感知哈希，识别重新压缩、缩放或格式转换的图片。',
+    };
+  }
+  return LAYER_DESCRIPTIONS[layer];
+}
+
 interface GroupCardProps {
+  kind: MediaKind;
   group: DuplicateGroup;
   index: number;
   selected: Set<string>;
@@ -36,8 +47,19 @@ export function getRecommendedKeepId(group: DuplicateGroup) {
   return recommended?.file_id ?? '';
 }
 
-function Thumbnail({ src, index }: { src: string; index: number }) {
+function Thumbnail({ src, index, variant = 'frame' }: { src: string; index: number; variant?: 'frame' | 'image' }) {
   const [failed, setFailed] = useState(false);
+  if (variant === 'image') {
+    return (
+      <div className="relative aspect-[4/3] w-full shrink-0 overflow-hidden rounded-lg border border-black/5 bg-slate-100">
+        {failed ? (
+          <div className="flex h-full items-center justify-center text-slate-300"><ImageOff className="h-4 w-4" /></div>
+        ) : (
+          <img src={src} alt="图片预览" loading="lazy" className="h-full w-full object-cover" onError={() => setFailed(true)} />
+        )}
+      </div>
+    );
+  }
   return (
     <div className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-lg border border-black/5 bg-slate-100">
       {failed ? (
@@ -59,8 +81,10 @@ function Metadata({ label, value }: { label: string; value: string }) {
   );
 }
 
-export default function GroupCard({ group, index, selected, disabled, onToggle, onSelectSuggested, onOpen }: GroupCardProps) {
+export default function GroupCard({ kind, group, index, selected, disabled, onToggle, onSelectSuggested, onOpen }: GroupCardProps) {
+  const isImage = kind === 'image';
   const selectedCount = group.members.filter((member) => selected.has(member.file_id)).length;
+  const primaryInfo = layerDescription(group.primary_layer, kind);
 
   return (
     <article className="overflow-hidden rounded-2xl border border-white/60 bg-white/55 backdrop-blur-xl">
@@ -70,7 +94,7 @@ export default function GroupCard({ group, index, selected, disabled, onToggle, 
           <h3 className="text-[13px] font-semibold text-slate-800">重复组 {index + 1}</h3>
           <span
             className="flex items-center gap-1 rounded-full bg-white px-2 py-1 text-[11px] font-medium text-slate-500 ring-1 ring-slate-200"
-            title={LAYER_DESCRIPTIONS[group.primary_layer] ? `${LAYER_DESCRIPTIONS[group.primary_layer].label}：${LAYER_DESCRIPTIONS[group.primary_layer].description}` : undefined}
+            title={primaryInfo ? `${primaryInfo.label}：${primaryInfo.description}` : undefined}
           >
             <Layers3 className="h-3 w-3" /> 主匹配 {group.primary_layer}
           </span>
@@ -143,45 +167,61 @@ export default function GroupCard({ group, index, selected, disabled, onToggle, 
                     type="button"
                     disabled={disabled || cleaned}
                     onClick={() => onOpen(member.file_id, 'open')}
-                    title="用默认播放器打开"
+                    title={isImage ? '用默认应用打开' : '用默认播放器打开'}
                     aria-label={`打开 ${member.name}`}
                     className="flex h-7 w-7 items-center justify-center rounded-[7px] text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 sm:rounded-lg"
                   >
-                    <Play className="h-3.5 w-3.5" />
+                    {isImage ? <Eye className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
                   </button>
                 </div>
               </div>
 
               <div className="mt-3 grid gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
                 <div>
-                  <div className="scrollbar-subtle flex gap-1.5 overflow-x-auto pb-1.5">
-                    {member.thumbnails.length > 0
-                      ? member.thumbnails.map((src, thumbnailIndex) => <Thumbnail key={`${src}-${thumbnailIndex}`} src={src} index={thumbnailIndex} />)
-                      : <div className="flex aspect-video w-full flex-col items-center justify-center gap-1 rounded-lg bg-slate-100 text-slate-300"><Film className="h-5 w-5" /><span className="text-[11px]">暂无预览</span></div>}
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-slate-400">{member.thumbnails.length > 0 ? `${member.thumbnails.length} 帧抽帧预览` : '未生成抽帧预览'}</p>
+                  {isImage ? (
+                    member.thumbnails[0]
+                      ? <Thumbnail src={member.thumbnails[0]} index={0} variant="image" />
+                      : <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-1 rounded-lg bg-slate-100 text-slate-300"><ImageIcon className="h-5 w-5" /><span className="text-[11px]">暂无预览</span></div>
+                  ) : (
+                    <div className="scrollbar-subtle flex gap-1.5 overflow-x-auto pb-1.5">
+                      {member.thumbnails.length > 0
+                        ? member.thumbnails.map((src, thumbnailIndex) => <Thumbnail key={`${src}-${thumbnailIndex}`} src={src} index={thumbnailIndex} />)
+                        : <div className="flex aspect-video w-full flex-col items-center justify-center gap-1 rounded-lg bg-slate-100 text-slate-300"><Film className="h-5 w-5" /><span className="text-[11px]">暂无预览</span></div>}
+                    </div>
+                  )}
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    {isImage
+                      ? (member.thumbnails[0] ? '图片预览' : '未生成预览')
+                      : (member.thumbnails.length > 0 ? `${member.thumbnails.length} 帧抽帧预览` : '未生成抽帧预览')}
+                  </p>
                 </div>
 
                 <div className="flex flex-col justify-between gap-3">
                   <dl className="grid grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-4 md:grid-cols-2 xl:grid-cols-4">
-                    <Metadata label="时长" value={formatDuration(member.duration)} />
+                    {!isImage && <Metadata label="时长" value={formatDuration(member.duration)} />}
                     <Metadata label="分辨率" value={member.width && member.height ? `${member.width} × ${member.height}` : '—'} />
-                    <Metadata label="码率" value={formatBitrate(member.bitrate)} />
+                    {!isImage && <Metadata label="码率" value={formatBitrate(member.bitrate)} />}
+                    {isImage && <Metadata label="格式" value={member.format_name || '—'} />}
                     <Metadata label="大小" value={formatSize(member.size)} />
                   </dl>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-100 pt-3">
                     <span className="text-xs text-slate-500">相似度 <strong className="ml-1 font-mono text-[13px] font-semibold text-slate-800">{formatSimilarity(member.similarity)}</strong></span>
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs text-slate-400">匹配层级</span>
-                      {member.matched_layers.length > 0 ? member.matched_layers.map((layer) => (
-                        <span
-                          key={layer}
-                          className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600"
-                          title={LAYER_DESCRIPTIONS[layer] ? `${LAYER_DESCRIPTIONS[layer].label}：${LAYER_DESCRIPTIONS[layer].description}` : undefined}
-                        >{layer}</span>
-                      )) : <span className="text-xs text-slate-400">—</span>}
+                      {member.matched_layers.length > 0 ? member.matched_layers.map((layer) => {
+                        const info = layerDescription(layer, kind);
+                        return (
+                          <span
+                            key={layer}
+                            className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600"
+                            title={info ? `${info.label}：${info.description}` : undefined}
+                          >{layer}</span>
+                        );
+                      }) : <span className="text-xs text-slate-400">—</span>}
                     </div>
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] uppercase text-slate-500">{member.codec || '未知编码'}</span>
+                    {isImage
+                      ? (member.format_name ? <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] uppercase text-slate-500">{member.format_name}</span> : null)
+                      : <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] uppercase text-slate-500">{member.codec || '未知编码'}</span>}
                   </div>
                 </div>
               </div>

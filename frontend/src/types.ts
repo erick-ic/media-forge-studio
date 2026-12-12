@@ -5,8 +5,11 @@ export interface ScanSource {
 
 export type FileOpenAction = 'open' | 'source';
 
+export type MediaKind = 'video' | 'image';
+
 export interface ScanConfig {
   mode: 'fast';
+  kind: MediaKind;
   frame_count: number;
   similarity_threshold: number;
   max_workers: number;
@@ -58,11 +61,12 @@ export interface GroupMember {
   path: string;
   source_path: string | null;
   size: number;
-  duration: number;
-  width: number;
-  height: number;
-  bitrate: number;
-  codec: string;
+  duration: number | null;
+  width: number | null;
+  height: number | null;
+  bitrate: number | null;
+  codec: string | null;
+  format_name?: string | null;
   similarity: number;
   matched_layers: string[];
   is_recommended_keep: boolean;

@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.api import routes_cleanup, routes_scans, routes_sources, routes_system
 from backend.config import Settings
+from backend.core.image_pipeline import ImageScanPipeline
 from backend.core.pipeline import ScanPipeline
 from backend.db.database import Database
 from backend.db.repositories import Repository
@@ -16,7 +17,7 @@ from backend.services.uploads import UploadTracker
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
-    app = FastAPI(title="vid-dedup-studio", version="0.1.0")
+    app = FastAPI(title="media-dedup-studio", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -30,6 +31,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.events = EventBus()
     app.state.upload_tracker = UploadTracker()
     app.state.pipeline = ScanPipeline(app.state.repository, settings, app.state.events)
+    app.state.image_pipeline = ImageScanPipeline(app.state.repository, settings, app.state.events)
     app.state.scan_executor = ThreadPoolExecutor(max_workers=2)
 
     app.include_router(routes_system.router)

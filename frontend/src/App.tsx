@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Eraser, LoaderCircle, RefreshCw, ScanSearch, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eraser, Film, Image as ImageIcon, LoaderCircle, RefreshCw, ScanSearch, X } from 'lucide-react';
 import ConfirmDialog from './components/ConfirmDialog';
 import { getRecommendedKeepId, isCleanedMember } from './components/GroupCard';
 import ResultsPanel, { type OperationNotice } from './components/ResultsPanel';
@@ -8,13 +8,14 @@ import ScanProgress, { type ConnectionState } from './components/ScanProgress';
 import SourcePanel from './components/SourcePanel';
 import ThemeSwitcher from './components/ThemeSwitcher';
 import { api, getErrorMessage } from './lib/api';
-import { DEFAULT_SCAN_CONFIG } from './lib/config';
+import { defaultScanConfig } from './lib/config';
 import { formatSize, isCancelledStatus, isFailedStatus, isSuccessfulStatus } from './lib/format';
 import type {
   DuplicateGroup,
   FileOpenAction,
   GroupMember,
   LogItem,
+  MediaKind,
   ScanConfig,
   ScanJob,
   ScanLog,
@@ -28,8 +29,9 @@ function makeLog(log: ScanLog): LogItem {
 }
 
 export default function App() {
+  const [mediaKind, setMediaKind] = useState<MediaKind>('video');
   const [source, setSource] = useState<ScanSource | null>(null);
-  const [config, setConfig] = useState<ScanConfig>(DEFAULT_SCAN_CONFIG);
+  const [config, setConfig] = useState<ScanConfig>(defaultScanConfig('video'));
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<ScanJob | null>(null);
   const [groups, setGroups] = useState<DuplicateGroup[]>([]);
@@ -55,6 +57,25 @@ export default function App() {
   const resultsRef = useRef<HTMLDivElement>(null);
 
   const busy = starting || active || stopping || cacheCleaning;
+
+  const switchKind = (kind: MediaKind) => {
+    if (kind === mediaKind || busy) return;
+    setMediaKind(kind);
+    setConfig(defaultScanConfig(kind));
+    setSource(null);
+    setSourceRevision((revision) => revision + 1);
+    setJobId(null);
+    setJob(null);
+    setGroups([]);
+    setLogs([]);
+    setSelected(new Set());
+    setResultsReady(false);
+    setActive(false);
+    setConnection('closed');
+    setError('');
+    setNotice(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   useEffect(() => {
     if (starting || active) {
@@ -391,9 +412,31 @@ export default function App() {
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white shadow-sm"><ScanSearch className="h-4 w-4" /></div>
-            <p className="text-[13px] font-semibold tracking-tight text-slate-900">Vid Dedup Studio</p>
+            <p className="text-[13px] font-semibold tracking-tight text-slate-900">Media Dedup Studio</p>
           </div>
           <div className="flex items-center gap-2">
+            <div className="flex h-8 items-center rounded-full border border-slate-200/80 bg-white/70 p-0.5">
+              <button
+                type="button"
+                onClick={() => switchKind('video')}
+                disabled={busy}
+                aria-pressed={mediaKind === 'video'}
+                className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:cursor-not-allowed ${mediaKind === 'video' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+              >
+                <Film className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">视频</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => switchKind('image')}
+                disabled={busy}
+                aria-pressed={mediaKind === 'image'}
+                className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:cursor-not-allowed ${mediaKind === 'image' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">图片</span>
+              </button>
+            </div>
             <ThemeSwitcher />
             <button
               type="button"
@@ -417,8 +460,12 @@ export default function App() {
       <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 sm:mb-5">
           <div>
-            <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-slate-950 sm:text-[26px]">本地视频查重</h1>
-            <p className="mt-1 text-xs leading-5 text-slate-500">上传视频、比对重复内容，审核后再清理。</p>
+            <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-slate-950 sm:text-[26px]">
+              {mediaKind === 'image' ? '本地图片查重' : '本地视频查重'}
+            </h1>
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              {mediaKind === 'image' ? '上传图片、比对重复画面，审核后再清理。' : '上传视频、比对重复内容，审核后再清理。'}
+            </p>
           </div>
         </div>
 
@@ -444,13 +491,14 @@ export default function App() {
         )}
 
         <div className="grid items-stretch gap-4 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-          <SourcePanel key={sourceRevision} disabled={busy} removedFiles={removedFiles} onSourceChange={setSource} />
+          <SourcePanel key={sourceRevision} kind={mediaKind} disabled={busy} removedFiles={removedFiles} onSourceChange={setSource} />
           <ScanConfigPanel
+            kind={mediaKind}
             config={config}
             sourceReady={source !== null}
             busy={busy}
             onChange={setConfig}
-            onReset={() => setConfig(DEFAULT_SCAN_CONFIG)}
+            onReset={() => setConfig(defaultScanConfig(mediaKind))}
             onStart={() => void startScan()}
           />
         </div>
@@ -472,6 +520,7 @@ export default function App() {
         {showResults && (
           <div ref={resultsRef} className="mt-6 scroll-mt-20">
             <ResultsPanel
+              kind={mediaKind}
               job={job}
               groups={groups}
               selected={selected}
@@ -490,7 +539,7 @@ export default function App() {
       </main>
 
       <footer className="mx-auto max-w-7xl px-4 pb-4 pt-1 text-center text-xs text-slate-400 sm:px-6 lg:px-8">
-        Vid Dedup Studio · 所有文件处理均在你的本地工作区完成
+        Media Dedup Studio · 所有文件处理均在你的本地工作区完成
       </footer>
 
       {confirmOpen && (

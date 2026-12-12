@@ -1,5 +1,7 @@
 const LEGACY_STORAGE_KEY = 'vid-dedup-studio-theme';
-export const ACCENT_STORAGE_KEY = 'vid-dedup-studio-accent';
+// 改名前的主题存储键，用于平滑迁移已保存的主题，避免改名后用户设置丢失
+const PREV_ACCENT_STORAGE_KEY = 'vid-dedup-studio-accent';
+export const ACCENT_STORAGE_KEY = 'media-dedup-studio-accent';
 export const CUSTOM_ACCENT_ID = 'custom';
 export const DEFAULT_CUSTOM_HEX = '#3b82f6';
 
@@ -200,6 +202,14 @@ export function getStoredAccent(): AccentSelection {
     }
     const preset = ACCENT_PRESETS.find((item) => item.id === stored);
     if (preset) return { id: preset.id as AccentId, hex: preset.light.accent };
+    // 兼容改名前的主题存储：优先读取旧键，实现无感知迁移
+    const previous = localStorage.getItem(PREV_ACCENT_STORAGE_KEY);
+    if (previous?.startsWith(`${CUSTOM_ACCENT_ID}:`)) {
+      const hex = previous.slice(CUSTOM_ACCENT_ID.length + 1);
+      if (/^#[0-9a-f]{6}$/i.test(hex)) return { id: CUSTOM_ACCENT_ID, hex };
+    }
+    const previousPreset = ACCENT_PRESETS.find((item) => item.id === previous);
+    if (previousPreset) return { id: previousPreset.id as AccentId, hex: previousPreset.light.accent };
     // 兼容旧版主题存储
     const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
     const legacyMap: Record<string, AccentId> = {

@@ -6,8 +6,8 @@ export function formatSize(bytes: number) {
   return `${value.toFixed(index === 0 || value >= 100 ? 0 : value >= 10 ? 1 : 2)} ${units[index]}`;
 }
 
-export function formatDuration(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds < 0) return '—';
+export function formatDuration(seconds: number | null | undefined) {
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return '—';
   const total = Math.round(seconds);
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
@@ -17,8 +17,8 @@ export function formatDuration(seconds: number) {
     : `${String(minutes).padStart(2, '0')}:${String(remaining).padStart(2, '0')}`;
 }
 
-export function formatBitrate(bitrate: number) {
-  if (!Number.isFinite(bitrate) || bitrate <= 0) return '—';
+export function formatBitrate(bitrate: number | null | undefined) {
+  if (bitrate == null || !Number.isFinite(bitrate) || bitrate <= 0) return '—';
   if (bitrate >= 1_000_000) return `${(bitrate / 1_000_000).toFixed(2)} Mbps`;
   if (bitrate >= 1_000) return `${Math.round(bitrate / 1_000)} Kbps`;
   return `${bitrate} bps`;

@@ -19,7 +19,8 @@ class SourceModel(BaseModel):
 
 class ScanConfig(BaseModel):
     mode: Literal["fast"] = "fast"
-    frame_count: int = Field(default=12, ge=8, le=16)
+    kind: Literal["video", "image"] = "video"
+    frame_count: int = Field(default=12, ge=1, le=16)
     similarity_threshold: float = Field(default=0.85, ge=0.5, le=1.0)
     max_workers: int = Field(default=6, ge=1, le=12)
 

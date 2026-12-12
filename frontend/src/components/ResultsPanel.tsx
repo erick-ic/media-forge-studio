@@ -8,7 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import GroupCard from './GroupCard';
-import type { DuplicateGroup, FileOpenAction, ScanJob } from '../types';
+import type { DuplicateGroup, FileOpenAction, MediaKind, ScanJob } from '../types';
 
 export interface OperationNotice {
   type: 'success' | 'warning';
@@ -16,6 +16,7 @@ export interface OperationNotice {
 }
 
 interface ResultsPanelProps {
+  kind: MediaKind;
   job: ScanJob;
   groups: DuplicateGroup[];
   selected: Set<string>;
@@ -31,6 +32,7 @@ interface ResultsPanelProps {
 }
 
 export default function ResultsPanel({
+  kind,
   job,
   groups,
   selected,
@@ -44,6 +46,7 @@ export default function ResultsPanel({
   onOpen,
   onCleanup,
 }: ResultsPanelProps) {
+  const noun = kind === 'image' ? '图片' : '视频';
   return (
     <section className="animate-enter" aria-labelledby="results-title">
       <div className="panel overflow-hidden">
@@ -84,7 +87,7 @@ export default function ResultsPanel({
         {groups.length === 0 && (
           <div className="flex flex-col items-center border-t border-slate-100 px-6 py-14 text-center">
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400"><FolderSearch className="h-6 w-6" /></div>
-            <h3 className="text-sm font-semibold text-slate-800">未发现重复视频</h3>
+            <h3 className="text-sm font-semibold text-slate-800">未发现重复{noun}</h3>
             <p className="mt-2 max-w-sm text-xs leading-5 text-slate-400">当前阈值下没有可展示的重复组。你可以调整参数后重新扫描。</p>
           </div>
         )}
@@ -93,13 +96,14 @@ export default function ResultsPanel({
       {groups.length > 0 && (
         <>
           <div className="mb-3 mt-5 flex items-center justify-between px-1">
-            <p className="text-[11px] text-slate-500">逐项核对抽帧与媒体信息，勾选需要处理的文件。</p>
+            <p className="text-[11px] text-slate-500">{kind === 'image' ? '逐项核对预览与媒体信息，勾选需要处理的文件。' : '逐项核对抽帧与媒体信息，勾选需要处理的文件。'}</p>
             <span className="hidden text-[11px] text-slate-400 sm:block">每组至少保留一个文件</span>
           </div>
           <div className="space-y-4">
             {groups.map((group, index) => (
               <GroupCard
                 key={group.id}
+                kind={kind}
                 group={group}
                 index={index}
                 selected={selected}

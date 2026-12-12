@@ -50,8 +50,8 @@ def get_upload_source_paths(settings: Settings, upload_id: str) -> dict[str, str
     }
 
 
-def discover_videos(root: Path, extensions: set[str]) -> list[Path]:
-    videos = []
+def _discover_media(root: Path, extensions: set[str]) -> list[Path]:
+    found = []
     for directory, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = sorted(
             name for name in dirnames
@@ -63,7 +63,16 @@ def discover_videos(root: Path, extensions: set[str]) -> list[Path]:
                 continue
             try:
                 if path.is_file() and path.stat().st_size > 0:
-                    videos.append(path)
+                    found.append(path)
             except OSError:
                 continue
-    return sorted(videos, key=lambda path: str(path))
+    return sorted(found, key=lambda path: str(path))
+
+
+def discover_videos(root: Path, extensions: set[str]) -> list[Path]:
+    return _discover_media(root, extensions)
+
+
+def discover_images(root: Path, extensions: set[str]) -> list[Path]:
+    # 与视频共用同一套递归发现逻辑，仅扩展名集合不同
+    return _discover_media(root, extensions)

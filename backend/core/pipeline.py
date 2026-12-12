@@ -21,12 +21,13 @@ from backend.db.repositories import Repository
 from backend.services.events import EventBus
 
 
-class ScanPipeline:
+class BaseScanPipeline:
+    """视频与图片共用的调度骨架：取消控制、任务状态发布、SSE 事件与统一异常收口。"""
+
     def __init__(self, repository: Repository, settings: Settings, events: EventBus) -> None:
         self.repository = repository
         self.settings = settings
         self.events = events
-        self.extractor = FrameExtractor(settings.thumbnails_dir)
         self._cancel_events: dict[str, threading.Event] = {}
         self._finished_events: dict[str, threading.Event] = {}
         self._state_lock = threading.Lock()
@@ -88,6 +89,15 @@ class ScanPipeline:
             with self._state_lock:
                 self._cancel_events.pop(job_id, None)
                 self._finished_events.pop(job_id, None)
+
+    def _run(self, job_id: str, cancel_event: threading.Event) -> None:
+        raise NotImplementedError
+
+
+class ScanPipeline(BaseScanPipeline):
+    def __init__(self, repository: Repository, settings: Settings, events: EventBus) -> None:
+        super().__init__(repository, settings, events)
+        self.extractor = FrameExtractor(settings.thumbnails_dir)
 
     def _run(self, job_id: str, cancel_event: threading.Event) -> None:
         check_cancelled(cancel_event)

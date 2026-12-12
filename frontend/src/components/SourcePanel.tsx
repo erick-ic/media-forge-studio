@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  FileImage,
   FileVideo2,
   Info,
   LoaderCircle,
@@ -10,15 +11,18 @@ import {
 } from 'lucide-react';
 import { api, getErrorMessage } from '../lib/api';
 import { formatSize } from '../lib/format';
-import type { ScanSource, UploadProgress, UploadResult } from '../types';
+import type { MediaKind, ScanSource, UploadProgress, UploadResult } from '../types';
 
 interface SourcePanelProps {
+  kind: MediaKind;
   disabled: boolean;
   removedFiles: Set<string>;
   onSourceChange: (source: ScanSource | null) => void;
 }
 
-export default function SourcePanel({ disabled, removedFiles, onSourceChange }: SourcePanelProps) {
+export default function SourcePanel({ kind, disabled, removedFiles, onSourceChange }: SourcePanelProps) {
+  const noun = kind === 'image' ? '图片' : '视频';
+  const FileIcon = kind === 'image' ? FileImage : FileVideo2;
   const [uploaded, setUploaded] = useState<UploadResult | null>(null);
   const [progress, setProgress] = useState<UploadProgress | null>(null);
   const [busy, setBusy] = useState(false);
@@ -31,7 +35,7 @@ export default function SourcePanel({ disabled, removedFiles, onSourceChange }: 
     return () => window.clearTimeout(timeout);
   }, [notice]);
 
-  const importVideos = async () => {
+  const importFiles = async () => {
     setBusy(true);
     setError('');
     setNotice('');
@@ -47,7 +51,7 @@ export default function SourcePanel({ disabled, removedFiles, onSourceChange }: 
     });
     events.addEventListener('complete', () => events.close());
     try {
-      const result = await api.importNativeVideos(uploadId);
+      const result = await api.importNative(uploadId, kind);
       setUploaded(result);
       onSourceChange({ type: 'upload', upload_id: result.upload_id });
     } catch (reason) {
@@ -68,7 +72,7 @@ export default function SourcePanel({ disabled, removedFiles, onSourceChange }: 
     setError('');
     setNotice('');
     onSourceChange(null);
-    void importVideos();
+    void importFiles();
   };
 
   const visibleFiles = uploaded
@@ -84,7 +88,7 @@ export default function SourcePanel({ disabled, removedFiles, onSourceChange }: 
   const percent = totalBytes > 0 ? Math.min(100, Math.round((copiedBytes / totalBytes) * 100)) : 0;
 
   return (
-    <section className="panel relative flex h-full flex-col p-4 sm:p-5" aria-labelledby="source-title">
+    <section className="panel relative flex flex-col p-4 sm:p-5" aria-labelledby="source-title">
       <div className="mb-4 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
           <div className="panel-icon">
@@ -92,7 +96,7 @@ export default function SourcePanel({ disabled, removedFiles, onSourceChange }: 
           </div>
           <div>
             <div className="mb-0.5 text-[11px] font-semibold tracking-[0.16em] text-slate-400">步骤 01</div>
-            <h2 id="source-title" className="text-base font-semibold tracking-tight text-slate-900">上传视频</h2>
+            <h2 id="source-title" className="text-base font-semibold tracking-tight text-slate-900">上传{noun}</h2>
           </div>
         </div>
       </div>
@@ -102,12 +106,12 @@ export default function SourcePanel({ disabled, removedFiles, onSourceChange }: 
           <>
             <div className="flex shrink-0 items-center gap-2 text-[13px] font-medium text-emerald-900">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-              已导入 {visibleFiles.length} 个视频 · {formatSize(visibleSize)}
+              已导入 {visibleFiles.length} 个{noun} · {formatSize(visibleSize)}
             </div>
             <ul className="scrollbar-subtle mt-3 max-h-[220px] min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
               {visibleFiles.map((file, index) => (
                 <li key={`${file.source_path ?? file.name}-${index}`} className="flex shrink-0 items-center gap-2 text-xs text-slate-500">
-                  <FileVideo2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <FileIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                   <span className="min-w-0 flex-1 truncate" title={file.source_path ?? file.name}>{file.name}</span>
                   <span className="shrink-0 tabular-nums">{formatSize(file.size)}</span>
                 </li>
@@ -118,17 +122,17 @@ export default function SourcePanel({ disabled, removedFiles, onSourceChange }: 
           <button
             type="button"
             disabled={disabled || busy}
-            onClick={() => void importVideos()}
+            onClick={() => void importFiles()}
             className="flex min-h-0 w-full flex-1 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-slate-300/70 bg-white/35 px-4 py-4 text-center transition hover:border-accent/40 hover:bg-accent/5 disabled:cursor-not-allowed disabled:hover:border-slate-300/70 disabled:hover:bg-white/35"
           >
             {copying
               ? <LoaderCircle className="mb-1.5 h-5 w-5 animate-spin text-accent-text" />
               : <UploadCloud className="mb-1.5 h-5 w-5 text-slate-400" />}
-            <p className="text-[13px] font-medium text-slate-700">{copying ? '正在导入视频' : '尚未选择视频'}</p>
+            <p className="text-[13px] font-medium text-slate-700">{copying ? `正在导入${noun}` : `尚未选择${noun}`}</p>
             {copying && progress?.current_file ? (
               <p className="mt-1 w-full truncate text-[11px] text-slate-400" title={progress.current_file}>{progress.current_file}</p>
             ) : !copying && (
-              <p className="mt-1 text-[11px] text-slate-400">可多选视频，或直接选择文件夹</p>
+              <p className="mt-1 text-[11px] text-slate-400">可多选{noun}，或直接选择文件夹</p>
             )}
           </button>
         )}
@@ -151,10 +155,10 @@ export default function SourcePanel({ disabled, removedFiles, onSourceChange }: 
         <button
           type="button"
           disabled={disabled || busy}
-          onClick={() => (uploaded ? reselect() : void importVideos())}
+          onClick={() => (uploaded ? reselect() : void importFiles())}
           aria-label={copying
-            ? `正在导入 ${progress?.copied_files ?? 0} / ${progress?.total_files ?? 0} 个视频`
-            : uploaded ? '重新选择视频' : '选择视频或文件夹'}
+            ? `正在导入 ${progress?.copied_files ?? 0} / ${progress?.total_files ?? 0} 个${noun}`
+            : uploaded ? `重新选择${noun}` : `选择${noun}或文件夹`}
           className="primary-button relative w-full overflow-hidden rounded-lg"
         >
           {copying && (
@@ -171,8 +175,8 @@ export default function SourcePanel({ disabled, removedFiles, onSourceChange }: 
                 : <UploadCloud className="h-4 w-4 shrink-0" />}
             <span className="truncate">
               {copying
-                ? `正在导入 ${progress?.copied_files ?? 0} / ${progress?.total_files ?? 0} 个视频 · ${percent}%`
-                : uploaded ? '重新选择' : '选择视频'}
+                ? `正在导入 ${progress?.copied_files ?? 0} / ${progress?.total_files ?? 0} 个${noun} · ${percent}%`
+                : uploaded ? '重新选择' : `选择${noun}`}
             </span>
           </span>
         </button>

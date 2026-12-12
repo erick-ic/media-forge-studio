@@ -12,22 +12,22 @@ interface ConfirmDialogProps {
 const COPY = {
   cleanup: {
     title: '确认移入回收站',
-    effect: '将选中的原始视频移入系统回收站，并直接删除上传目录中的检验副本；原始视频可通过系统文件管理器恢复。',
+    effect: '将选中的原始文件移入系统回收站，并直接删除上传目录中的检验副本；原始文件可通过系统文件管理器恢复。',
     footnote: '每个重复组至少保留一个文件。',
     confirmLabel: '移入回收站',
     busyLabel: '正在处理…',
   },
   stop: {
     title: '停止扫描并清理缓存？',
-    effect: '将停止当前扫描，并删除本批次已上传的视频副本、抽帧和扫描记录。原始视频不会受到影响。',
-    footnote: '停止后需要重新上传视频。',
+    effect: '将停止当前扫描，并删除本批次已上传的文件副本、预览和扫描记录。原始文件不会受到影响。',
+    footnote: '停止后需要重新上传文件。',
     confirmLabel: '停止并清理',
     busyLabel: '正在停止…',
   },
   cache: {
     title: '清理应用缓存？',
     effect: '将删除当前批次的上传副本、缩略图、扫描记录，以及项目内的 Python、测试和构建工具缓存。',
-    footnote: '不会删除原始视频、源码、依赖或生产构建文件。',
+    footnote: '不会删除原始文件、源码、依赖或生产构建文件。',
     confirmLabel: '清理缓存',
     busyLabel: '正在清理…',
   },

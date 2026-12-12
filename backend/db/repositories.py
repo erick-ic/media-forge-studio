@@ -21,13 +21,14 @@ class Repository:
             connection.execute("DELETE FROM scan_jobs")
             connection.execute("DELETE FROM media_files")
 
-    def create_job(self, source: dict[str, Any], config: dict[str, Any]) -> str:
+    def create_job(self, source: dict[str, Any], config: dict[str, Any],
+                   kind: str = "video") -> str:
         job_id = uuid.uuid4().hex
         self.db.execute(
             """INSERT INTO scan_jobs
-            (id, source_json, config_json, mode, status, stage, created_at)
-            VALUES (?, ?, ?, ?, 'queued', '等待扫描', ?)""",
-            (job_id, json.dumps(source), json.dumps(config), config["mode"], utc_now()),
+            (id, source_json, config_json, mode, kind, status, stage, created_at)
+            VALUES (?, ?, ?, ?, ?, 'queued', '等待扫描', ?)""",
+            (job_id, json.dumps(source), json.dumps(config), config["mode"], kind, utc_now()),
         )
         return job_id
 
@@ -54,18 +55,27 @@ class Repository:
             (*fields.values(), job_id),
         )
 
-    def register_file(self, path: Path, source_type: str) -> tuple[Any, bool]:
+    def register_file(self, path: Path, source_type: str,
+                      kind: str = "video") -> tuple[Any, bool]:
         canonical = str(path.resolve())
         stat = path.stat()
         now = utc_now()
         existing = self.db.fetchone(
             "SELECT * FROM media_files WHERE canonical_path = ?", (canonical,)
         )
+        # 不同媒体类型缓存命中的判据不同：视频看时长，图片看分辨率
+        if existing is None:
+            metadata_filled = False
+        elif kind == "video":
+            metadata_filled = existing["duration"] is not None
+        else:
+            metadata_filled = existing["width"] is not None and existing["height"] is not None
         cache_valid = bool(
             existing
+            and existing["kind"] == kind
             and existing["size_bytes"] == stat.st_size
             and existing["mtime_ns"] == stat.st_mtime_ns
-            and existing["duration"] is not None
+            and metadata_filled
         )
         if existing:
             file_id = existing["id"]
@@ -74,7 +84,7 @@ class Repository:
                     connection.execute("DELETE FROM file_hashes WHERE file_id = ?", (file_id,))
                     connection.execute("DELETE FROM visual_features WHERE file_id = ?", (file_id,))
                 connection.execute(
-                    """UPDATE media_files SET source_type = ?, name = ?, size_bytes = ?,
+                    """UPDATE media_files SET kind = ?, source_type = ?, name = ?, size_bytes = ?,
                     mtime_ns = ?, status = 'active', last_error = NULL, updated_at = ?,
                     duration = CASE WHEN ? THEN duration ELSE NULL END,
                     width = CASE WHEN ? THEN width ELSE NULL END,
@@ -85,7 +95,7 @@ class Repository:
                     format_name = CASE WHEN ? THEN format_name ELSE NULL END
                     WHERE id = ?""",
                     (
-                        source_type, path.name, stat.st_size, stat.st_mtime_ns, now,
+                        kind, source_type, path.name, stat.st_size, stat.st_mtime_ns, now,
                         cache_valid, cache_valid, cache_valid, cache_valid,
                         cache_valid, cache_valid, cache_valid, file_id,
                     ),
@@ -94,9 +104,9 @@ class Repository:
             file_id = uuid.uuid4().hex
             self.db.execute(
                 """INSERT INTO media_files
-                (id, canonical_path, source_type, name, size_bytes, mtime_ns, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                (file_id, canonical, source_type, path.name, stat.st_size, stat.st_mtime_ns, now, now),
+                (id, canonical_path, kind, source_type, name, size_bytes, mtime_ns, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (file_id, canonical, kind, source_type, path.name, stat.st_size, stat.st_mtime_ns, now, now),
             )
         return self.get_file(file_id), cache_valid
 

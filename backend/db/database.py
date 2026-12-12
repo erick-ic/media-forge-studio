@@ -22,12 +22,28 @@ class Database:
         schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
         with self._lock:
             self._connection.executescript(schema)
+            self._migrate()
             self._connection.execute(
                 """UPDATE scan_jobs
                 SET status = 'interrupted', error = '服务重启，扫描任务中断'
                 WHERE status IN ('queued', 'running')"""
             )
             self._connection.commit()
+
+    def _migrate(self) -> None:
+        # 旧库通过 CREATE TABLE IF NOT EXISTS 不会补列，这里按列是否存在逐步补齐，保证幂等
+        def has_column(table: str, column: str) -> bool:
+            rows = self._connection.execute(f"PRAGMA table_info({table})").fetchall()
+            return any(row[1] == column for row in rows)
+
+        if not has_column("media_files", "kind"):
+            self._connection.execute(
+                "ALTER TABLE media_files ADD COLUMN kind TEXT NOT NULL DEFAULT 'video'"
+            )
+        if not has_column("scan_jobs", "kind"):
+            self._connection.execute(
+                "ALTER TABLE scan_jobs ADD COLUMN kind TEXT NOT NULL DEFAULT 'video'"
+            )
 
     @contextmanager
     def transaction(self):

@@ -27,38 +27,44 @@ PROGRESS_STEP = 16 * 1024 * 1024
 PICKER_TIMEOUT = 600
 
 
+def _media_label(kind: str) -> str:
+    return "图片" if kind == "image" else "视频"
+
+
 @router.post("/sources/inspect")
-def inspect_source(payload: InspectRequest, request: Request):
+def inspect_source(payload: InspectRequest, request: Request, kind: str = "video"):
     try:
         root = resolve_folder(payload.path)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
     settings = request.app.state.settings
-    videos = discover_videos(root, settings.supported_extensions)
+    extensions = settings.supported_extensions_for(kind)
+    files = discover_videos(root, extensions)
     total_size = 0
-    for video in videos:
+    for file in files:
         try:
-            total_size += video.stat().st_size
+            total_size += file.stat().st_size
         except OSError:
             pass
-    return {"path": str(root), "file_count": len(videos), "total_size": total_size}
+    return {"path": str(root), "file_count": len(files), "total_size": total_size}
 
 
 @router.post("/uploads")
-async def upload_files(request: Request, files: list[UploadFile] = File(...)):
+async def upload_files(request: Request, files: list[UploadFile] = File(...), kind: str = "video"):
     if not files:
-        raise HTTPException(status_code=400, detail="请选择要上传的视频")
+        raise HTTPException(status_code=400, detail=f"请选择要上传的{_media_label(kind)}")
     settings = request.app.state.settings
+    extensions = settings.supported_extensions_for(kind)
     upload_id = uuid.uuid4().hex
     destination = settings.uploads_dir / upload_id
     destination.mkdir(parents=True, exist_ok=False)
     uploaded = []
     total_size = 0
     for file in files:
-        name = Path(file.filename or "video.mp4").name
+        name = Path(file.filename or "file.bin").name
         suffix = Path(name).suffix.lower()
-        if suffix not in settings.supported_extensions:
-            raise HTTPException(status_code=400, detail=f"不支持的视频格式: {name}")
+        if suffix not in extensions:
+            raise HTTPException(status_code=400, detail=f"不支持的{_media_label(kind)}格式: {name}")
         target = destination / name
         if target.exists():
             target = destination / f"{Path(name).stem}-{uuid.uuid4().hex[:8]}{suffix}"
@@ -82,8 +88,8 @@ async def upload_files(request: Request, files: list[UploadFile] = File(...)):
     }
 
 
-def _native_picker_script(extensions: set[str]) -> str:
-    # 同一个对话框同时允许选择视频文件和文件夹；按扩展名过滤文件，并把文件夹类型一并放行
+def _native_picker_script(extensions: set[str], message: str) -> str:
+    # 同一个对话框同时允许选择媒体文件和文件夹；按扩展名过滤文件，并把文件夹类型一并放行
     file_types = ", ".join(f'"{extension.lstrip(".")}"' for extension in sorted(extensions))
     return f"""
 use framework "AppKit"
@@ -107,7 +113,7 @@ panel's setCanChooseDirectories:true
 panel's setAllowsMultipleSelection:true
 panel's setCanCreateDirectories:false
 panel's setResolvesAliases:true
-panel's setMessage:"选择视频，或选择包含视频的文件夹"
+panel's setMessage:"{message}"
 panel's setPrompt:"选择"
 panel's setAllowedContentTypes:allowedTypes
 panel's setLevel:8
@@ -141,7 +147,7 @@ def _folder_videos(folder: Path, extensions: set[str]) -> list[tuple[Path, int]]
 
 
 @router.post("/uploads/native")
-def upload_native_files(request: Request, upload_id: str | None = None):
+def upload_native_files(request: Request, upload_id: str | None = None, kind: str = "video"):
     settings = request.app.state.settings
     tracker = request.app.state.upload_tracker
     upload_id = upload_id or uuid.uuid4().hex
@@ -149,6 +155,8 @@ def upload_native_files(request: Request, upload_id: str | None = None):
         raise HTTPException(status_code=400, detail="upload_id 格式无效")
     if (settings.uploads_dir / upload_id).exists():
         raise HTTPException(status_code=400, detail="上传批次已存在，请重新选择")
+    extensions = settings.supported_extensions_for(kind)
+    label = _media_label(kind)
     tracker.begin(upload_id)
 
     def fail(detail: str, status: int = 400):
@@ -157,7 +165,7 @@ def upload_native_files(request: Request, upload_id: str | None = None):
 
     try:
         completed = subprocess.run(
-            ["osascript", "-e", _native_picker_script(settings.supported_extensions)],
+            ["osascript", "-e", _native_picker_script(extensions, f"选择{label}，或选择包含{label}的文件夹")],
             capture_output=True,
             text=True,
             check=False,
@@ -176,7 +184,7 @@ def upload_native_files(request: Request, upload_id: str | None = None):
 
     raw_paths = [line for line in completed.stdout.splitlines() if line.strip()]
     if not raw_paths:
-        fail("请选择视频或包含视频的文件夹")
+        fail(f"请选择{label}或包含{label}的文件夹")
     selected = []
     for raw_path in dict.fromkeys(raw_paths):
         try:
@@ -184,16 +192,16 @@ def upload_native_files(request: Request, upload_id: str | None = None):
         except FileNotFoundError:
             fail(f"路径不存在: {raw_path}")
         if candidate.is_dir():
-            selected.extend(_folder_videos(candidate, settings.supported_extensions))
+            selected.extend(_folder_videos(candidate, extensions))
             continue
-        if candidate.suffix.lower() not in settings.supported_extensions:
-            fail(f"不支持的视频格式: {candidate.name}")
+        if candidate.suffix.lower() not in extensions:
+            fail(f"不支持的{label}格式: {candidate.name}")
         size = candidate.stat().st_size
         if size == 0:
             fail(f"文件为空: {candidate.name}")
         selected.append((candidate, size))
     if not selected:
-        fail("没有找到受支持的视频")
+        fail(f"没有找到受支持的{label}")
 
     destination = settings.uploads_dir / upload_id
     destination.mkdir(parents=True, exist_ok=False)
@@ -229,7 +237,7 @@ def upload_native_files(request: Request, upload_id: str | None = None):
         write_upload_source_paths(destination, source_paths)
     except OSError as error:
         shutil.rmtree(destination, ignore_errors=True)
-        fail(f"复制视频失败: {error}", 500)
+        fail(f"复制{label}失败: {error}", 500)
 
     clear_cached_batches(settings, request.app.state.repository, upload_id)
     tracker.finish("completed")

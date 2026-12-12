@@ -1,6 +1,7 @@
 import type {
   CleanupResult,
   DuplicateGroup,
+  MediaKind,
   ScanConfig,
   ScanJob,
   ScanSource,
@@ -65,9 +66,9 @@ function jsonBody(value: unknown): RequestInit {
 }
 
 export const api = {
-  importNativeVideos(uploadId: string) {
+  importNative(uploadId: string, kind: MediaKind) {
     return request<UploadResult>(
-      `/uploads/native?upload_id=${encodeURIComponent(uploadId)}`,
+      `/uploads/native?upload_id=${encodeURIComponent(uploadId)}&kind=${encodeURIComponent(kind)}`,
       { method: 'POST' },
     );
   },
@@ -81,7 +82,7 @@ export const api = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Vid-Dedup-Cache-Cleanup': 'confirm',
+        'X-Media-Dedup-Cache-Cleanup': 'confirm',
       },
       body: '{}',
     });

@@ -3,6 +3,7 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS media_files (
     id TEXT PRIMARY KEY,
     canonical_path TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL DEFAULT 'video',
     source_type TEXT NOT NULL,
     name TEXT NOT NULL,
     size_bytes INTEGER NOT NULL,
@@ -49,6 +50,7 @@ CREATE TABLE IF NOT EXISTS scan_jobs (
     source_json TEXT NOT NULL,
     config_json TEXT NOT NULL,
     mode TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'video',
     status TEXT NOT NULL,
     stage TEXT NOT NULL,
     total_files INTEGER NOT NULL DEFAULT 0,
@@ -115,4 +117,4 @@ CREATE INDEX IF NOT EXISTS idx_match_pairs_job ON match_pairs(job_id);
 CREATE INDEX IF NOT EXISTS idx_groups_job ON duplicate_groups(job_id);
 CREATE INDEX IF NOT EXISTS idx_group_members_group ON duplicate_group_members(group_id);
 
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;

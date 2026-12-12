@@ -1,8 +1,9 @@
 import { LoaderCircle, RotateCcw, ScanSearch, Settings2 } from 'lucide-react';
-import { DEFAULT_SCAN_CONFIG } from '../lib/config';
-import type { ScanConfig } from '../types';
+import { defaultScanConfig } from '../lib/config';
+import type { MediaKind, ScanConfig } from '../types';
 
 interface ScanConfigPanelProps {
+  kind: MediaKind;
   config: ScanConfig;
   sourceReady: boolean;
   busy: boolean;
@@ -80,18 +81,19 @@ function SliderControl({
   );
 }
 
-export default function ScanConfigPanel({ config, sourceReady, busy, onChange, onReset, onStart }: ScanConfigPanelProps) {
+export default function ScanConfigPanel({ kind, config, sourceReady, busy, onChange, onReset, onStart }: ScanConfigPanelProps) {
+  const defaults = defaultScanConfig(kind);
   const update = <K extends keyof ScanConfig>(key: K, value: ScanConfig[K]) => {
     onChange({ ...config, [key]: value });
   };
   const isDefault = (
-    config.frame_count === DEFAULT_SCAN_CONFIG.frame_count
-    && config.similarity_threshold === DEFAULT_SCAN_CONFIG.similarity_threshold
-    && config.max_workers === DEFAULT_SCAN_CONFIG.max_workers
+    config.frame_count === defaults.frame_count
+    && config.similarity_threshold === defaults.similarity_threshold
+    && config.max_workers === defaults.max_workers
   );
 
   return (
-    <section className="panel flex h-full flex-col p-4 sm:p-5" aria-labelledby="config-title">
+    <section className="panel flex flex-col p-4 sm:p-5" aria-labelledby="config-title">
       <div className="mb-4 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
           <div className="panel-icon">
@@ -112,21 +114,6 @@ export default function ScanConfigPanel({ config, sourceReady, busy, onChange, o
 
       <div className="flex-1 space-y-3.5">
         <SliderControl
-          id="frame-count"
-          label="抽帧数量"
-          description="数值越大，视觉比对越充分，但抽帧和扫描耗时也会增加。"
-          startLabel="更快"
-          endLabel="更细致"
-          value={config.frame_count}
-          min={8}
-          max={16}
-          step={1}
-          recommended={DEFAULT_SCAN_CONFIG.frame_count}
-          format={(value) => `${value}`}
-          disabled={busy}
-          onChange={(value) => update('frame_count', Math.round(value))}
-        />
-        <SliderControl
           id="similarity-threshold"
           label="相似度阈值"
           description="数值越大，判定越严格、误报更少；越小可发现更多相似版本，但可能误并。"
@@ -136,7 +123,7 @@ export default function ScanConfigPanel({ config, sourceReady, busy, onChange, o
           min={0.5}
           max={1}
           step={0.01}
-          recommended={DEFAULT_SCAN_CONFIG.similarity_threshold}
+          recommended={defaults.similarity_threshold}
           format={(value) => value.toFixed(2)}
           disabled={busy}
           onChange={(value) => update('similarity_threshold', Number(value.toFixed(2)))}
@@ -144,21 +131,38 @@ export default function ScanConfigPanel({ config, sourceReady, busy, onChange, o
         <SliderControl
           id="max-workers"
           label="并发任务"
-          description="数值越大，并行处理的视频越多，但 CPU、内存和解码资源占用也更高。"
+          description="数值越大，并行处理的文件越多，但 CPU、内存和解码资源占用也更高。"
           startLabel="省资源"
           endLabel="高并发"
           value={config.max_workers}
           min={1}
           max={12}
           step={1}
-          recommended={DEFAULT_SCAN_CONFIG.max_workers}
+          recommended={defaults.max_workers}
           format={(value) => `${value}`}
           disabled={busy}
           onChange={(value) => update('max_workers', Math.round(value))}
         />
+        <div className={kind === 'video' ? undefined : 'invisible'}>
+          <SliderControl
+            id="frame-count"
+            label="抽帧数量"
+            description="数值越大，视觉比对越充分，但抽帧和扫描耗时也会增加。"
+            startLabel="更快"
+            endLabel="更细致"
+            value={config.frame_count}
+            min={8}
+            max={16}
+            step={1}
+            recommended={defaults.frame_count}
+            format={(value) => `${value}`}
+            disabled={busy || kind !== 'video'}
+            onChange={(value) => update('frame_count', Math.round(value))}
+          />
+        </div>
       </div>
 
-      <div className="mt-4 border-t border-white/60 pt-3.5">
+      <div className="mt-auto shrink-0 border-t border-white/60 pt-3.5">
         <button type="button" className="primary-button w-full rounded-lg" disabled={!sourceReady || busy} onClick={onStart}>
           {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ScanSearch className="h-4 w-4" />}
           {busy ? '扫描进行中…' : '开始扫描'}
