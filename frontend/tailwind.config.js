@@ -23,6 +23,9 @@ export default {
           contrast: 'rgb(var(--accent-contrast) / <alpha-value>)',
           secondary: 'rgb(var(--accent-secondary) / <alpha-value>)',
           soft: 'rgb(var(--accent-soft) / <alpha-value>)',
+          light: 'var(--accent-light)',
+          dark: 'var(--accent-dark)',
+          on: 'var(--accent-on)',
         },
         apple: {
           gray: '#f5f5f7',

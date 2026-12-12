@@ -1,136 +1,290 @@
-export const THEME_STORAGE_KEY = 'vid-dedup-studio-theme';
+const LEGACY_STORAGE_KEY = 'vid-dedup-studio-theme';
+export const ACCENT_STORAGE_KEY = 'vid-dedup-studio-accent';
+export const CUSTOM_ACCENT_ID = 'custom';
+export const DEFAULT_CUSTOM_HEX = '#3b82f6';
 
-export interface ThemeOption {
-  id: string;
-  title: string;
-  subtitle: string;
-  primary: string;
+export type ThemeMode = 'light' | 'dark';
+
+export interface AccentScale {
+  /** 基准主色 */
+  accent: string;
+  /** 顶部受光高光 */
+  accentLight: string;
+  /** 底部沉降阴影 */
+  accentDark: string;
+  /** 按钮文字色 */
+  on: string;
+  /** 邻近环境光颜色 */
   secondary: string;
-  border: string;
-  surface: string;
 }
 
-export const THEME_OPTIONS = [
+export interface AccentPreset {
+  id: string;
+  label: string;
+  inspiration: string;
+  light: AccentScale;
+  dark: AccentScale;
+}
+
+interface Rgb {
+  r: number;
+  g: number;
+  b: number;
+}
+
+const clamp = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
+
+function parseHex(hex: string): Rgb {
+  const clean = hex.replace('#', '');
+  const normalized = clean.length === 3
+    ? clean.split('').map((char) => char + char).join('')
+    : clean.padEnd(6, '0').slice(0, 6);
+  return {
+    r: parseInt(normalized.slice(0, 2), 16),
+    g: parseInt(normalized.slice(2, 4), 16),
+    b: parseInt(normalized.slice(4, 6), 16),
+  };
+}
+
+function toHex({ r, g, b }: Rgb) {
+  return `#${[r, g, b].map((value) => clamp(value).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** 通道值，供 tailwind 的 rgb(var(--x) / alpha) 使用 */
+export function channels(hex: string) {
+  const { r, g, b } = parseHex(hex);
+  return `${r} ${g} ${b}`;
+}
+
+/** 逗号分隔通道，供 rgba(var(--x), alpha) 使用 */
+export function rgbaChannels(hex: string) {
+  const { r, g, b } = parseHex(hex);
+  return `${r}, ${g}, ${b}`;
+}
+
+export function luminance(hex: string) {
+  const { r, g, b } = parseHex(hex);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+
+function lighten(hex: string, ratio: number) {
+  const { r, g, b } = parseHex(hex);
+  return toHex({
+    r: r + (255 - r) * ratio,
+    g: g + (255 - g) * ratio,
+    b: b + (255 - b) * ratio,
+  });
+}
+
+function darken(hex: string, factor: number) {
+  const { r, g, b } = parseHex(hex);
+  return toHex({ r: r * factor, g: g * factor, b: b * factor });
+}
+
+/** 生成三阶光学色阶，未指定文字色时按感知亮度自动反色 */
+export function buildScale(accent: string, secondary: string, on?: string): AccentScale {
+  return {
+    accent,
+    accentLight: lighten(accent, 0.16),
+    accentDark: darken(accent, 0.84),
+    on: on ?? (luminance(accent) > 0.62 ? '#09090b' : '#ffffff'),
+    secondary,
+  };
+}
+
+export const ACCENT_PRESETS: AccentPreset[] = [
   {
     id: 'apple',
-    title: 'Apple',
-    subtitle: '苹果深空蓝',
-    primary: '#0066CC',
-    secondary: '#2B85E4',
-    border: '#0066CC',
-    surface: '#EFF6FF',
+    label: '经典系统蓝',
+    inspiration: 'Apple HIG',
+    light: buildScale('#007aff', '#6366f1', '#ffffff'),
+    dark: buildScale('#0a84ff', '#747fe0', '#ffffff'),
   },
   {
-    id: 'linear',
-    title: 'Linear',
-    subtitle: '线性暮光靛',
-    primary: '#5E6AD2',
-    secondary: '#7C85E0',
-    border: '#5E6AD2',
-    surface: '#F2F3FC',
+    id: 'ink',
+    label: '极简黑白',
+    inspiration: 'Vercel / Framer',
+    light: buildScale('#18181b', '#52525b', '#ffffff'),
+    dark: buildScale('#f4f4f5', '#a1a1aa', '#09090b'),
   },
   {
-    id: 'raycast',
-    title: 'Raycast',
-    subtitle: '射线珊瑚红',
-    primary: '#E5484D',
-    secondary: '#F26D71',
-    border: '#E5484D',
-    surface: '#FFF1F1',
+    id: 'indigo',
+    label: '线性靛紫',
+    inspiration: 'Linear / Stripe',
+    light: buildScale('#5e6ad2', '#7c3aed', '#ffffff'),
+    dark: buildScale('#747fe0', '#8b5cf6', '#ffffff'),
   },
   {
-    id: 'arc',
-    title: 'Arc',
-    subtitle: '弧光冷萃紫',
-    primary: '#6E56CF',
-    secondary: '#8E77E6',
-    border: '#6E56CF',
-    surface: '#F5F2FF',
+    id: 'violet',
+    label: '矢量电光紫',
+    inspiration: 'Figma / Framer',
+    light: buildScale('#7c3aed', '#a855f7', '#ffffff'),
+    dark: buildScale('#8b5cf6', '#c084fc', '#ffffff'),
   },
   {
-    id: 'supabase',
-    title: 'Supabase',
-    subtitle: '翡翠松石绿',
-    primary: '#2B9A66',
-    secondary: '#3EB47D',
-    border: '#2B9A66',
-    surface: '#EFFBF5',
+    id: 'klein',
+    label: '克莱因深蓝',
+    inspiration: 'Arc / Raycast',
+    light: buildScale('#2563eb', '#6366f1', '#ffffff'),
+    dark: buildScale('#3b82f6', '#818cf8', '#ffffff'),
   },
   {
-    id: 'teal',
-    title: 'Teal',
-    subtitle: '深海静谧青',
-    primary: '#0D9488',
-    secondary: '#26B0A4',
-    border: '#0D9488',
-    surface: '#F0FDFA',
+    id: 'emerald',
+    label: '薄荷碧青',
+    inspiration: 'Supabase / Tailwind',
+    light: buildScale('#10b981', '#06b6d4', '#09090b'),
+    dark: buildScale('#34d399', '#22d3ee', '#09090b'),
   },
   {
-    id: 'amber',
-    title: 'Amber',
-    subtitle: '琥珀暖棕金',
-    primary: '#D97706',
-    secondary: '#EB9428',
-    border: '#D97706',
-    surface: '#FFFBEB',
+    id: 'cyan',
+    label: '赛博青蓝',
+    inspiration: 'Tailwind / Webflow',
+    light: buildScale('#06b6d4', '#38bdf8', '#09090b'),
+    dark: buildScale('#22d3ee', '#38bdf8', '#09090b'),
   },
   {
-    id: 'minimal',
-    title: 'Minimal',
-    subtitle: '极简石墨黑',
-    primary: '#18181B',
-    secondary: '#52525B',
-    border: '#18181B',
-    surface: '#F4F4F5',
+    id: 'orange',
+    label: '爱马仕暖橙',
+    inspiration: 'Raycast / Blender',
+    light: buildScale('#f97316', '#f59e0b', '#09090b'),
+    dark: buildScale('#fb923c', '#fbbf24', '#09090b'),
   },
-] as const satisfies readonly ThemeOption[];
+  {
+    id: 'pink',
+    label: '霓虹洋红',
+    inspiration: 'Figma / Dribbble',
+    light: buildScale('#ec4899', '#a855f7', '#09090b'),
+    dark: buildScale('#f472b6', '#c084fc', '#09090b'),
+  },
+  {
+    id: 'rose',
+    label: '珊瑚朱红',
+    inspiration: 'Figma Coral / Asana',
+    light: buildScale('#f43f5e', '#f97316', '#09090b'),
+    dark: buildScale('#fb7185', '#fb923c', '#09090b'),
+  },
+  {
+    id: 'slate',
+    label: '冷调岩灰',
+    inspiration: 'macOS Pro / Notion',
+    light: buildScale('#475569', '#64748b', '#ffffff'),
+    dark: buildScale('#94a3b8', '#64748b', '#09090b'),
+  },
+  {
+    id: 'gold',
+    label: '熔金柠黄',
+    inspiration: 'GitHub / Duolingo',
+    light: buildScale('#eab308', '#f59e0b', '#09090b'),
+    dark: buildScale('#facc15', '#fbbf24', '#09090b'),
+  },
+];
 
-export type ThemeId = (typeof THEME_OPTIONS)[number]['id'];
+export type AccentId = 'apple' | 'ink' | 'indigo' | 'violet' | 'klein' | 'emerald'
+  | 'cyan' | 'orange' | 'pink' | 'rose' | 'slate' | 'gold' | 'custom';
 
-export function getStoredTheme(): ThemeId {
+export interface AccentSelection {
+  id: AccentId;
+  hex: string;
+}
+
+export function getMode(): ThemeMode {
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+}
+
+export function getStoredAccent(): AccentSelection {
   try {
-    const stored = localStorage.getItem(THEME_STORAGE_KEY);
-    const option = THEME_OPTIONS.find((theme) => theme.id === stored);
-    if (option) return option.id;
+    const stored = localStorage.getItem(ACCENT_STORAGE_KEY);
+    if (stored?.startsWith(`${CUSTOM_ACCENT_ID}:`)) {
+      const hex = stored.slice(CUSTOM_ACCENT_ID.length + 1);
+      if (/^#[0-9a-f]{6}$/i.test(hex)) return { id: CUSTOM_ACCENT_ID, hex };
+    }
+    const preset = ACCENT_PRESETS.find((item) => item.id === stored);
+    if (preset) return { id: preset.id as AccentId, hex: preset.light.accent };
+    // 兼容旧版主题存储
+    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    const legacyMap: Record<string, AccentId> = {
+      apple: 'apple',
+      linear: 'indigo',
+      raycast: 'rose',
+      arc: 'klein',
+      supabase: 'emerald',
+      teal: 'cyan',
+      amber: 'orange',
+      minimal: 'ink',
+    };
+    if (legacy && legacyMap[legacy]) {
+      const id = legacyMap[legacy];
+      return { id, hex: ACCENT_PRESETS.find((item) => item.id === id)!.light.accent };
+    }
   } catch {
     // 浏览器禁用本地存储时使用默认主题。
   }
-  return 'apple';
+  return { id: 'apple', hex: ACCENT_PRESETS[0].light.accent };
 }
 
-function rgbChannels(hex: string) {
-  const value = Number.parseInt(hex.slice(1), 16);
-  return `${value >> 16} ${(value >> 8) & 255} ${value & 255}`;
+export function resolveScale(selection: AccentSelection, mode: ThemeMode): AccentScale {
+  if (selection.id === CUSTOM_ACCENT_ID) {
+    const { r, g, b } = parseHex(selection.hex);
+    return buildScale(
+      selection.hex,
+      toHex({ r: clamp(r + 25), g: clamp(g - 15), b: clamp(b + 35) }),
+      luminance(selection.hex) > 0.62 ? '#09090b' : '#ffffff',
+    );
+  }
+  const preset = ACCENT_PRESETS.find((item) => item.id === selection.id) ?? ACCENT_PRESETS[0];
+  return mode === 'dark' ? preset.dark : preset.light;
 }
 
-function syncThemeVariables(option: ThemeOption) {
+export function syncAccentVariables(selection: AccentSelection) {
+  const scale = resolveScale(selection, getMode());
   const root = document.documentElement;
-  const variables = {
-    '--theme-primary': option.primary,
-    '--theme-secondary': option.secondary,
-    '--theme-border': option.border,
-    '--theme-surface': option.surface,
-    '--color-primary': option.primary,
-    '--color-primary-hover': option.secondary,
-    '--color-primary-soft': option.surface,
-    '--accent': rgbChannels(option.primary),
-    '--accent-hover': rgbChannels(option.secondary),
-    '--accent-text': rgbChannels(option.primary),
-    '--accent-contrast': '255 255 255',
-    '--accent-secondary': rgbChannels(option.secondary),
-    '--accent-soft': rgbChannels(option.surface),
+  const soft = lighten(scale.accent, 0.9);
+  const variables: Record<string, string> = {
+    '--accent': channels(scale.accent),
+    '--accent-hover': channels(scale.accentLight),
+    '--accent-text': channels(scale.accent),
+    '--accent-contrast': channels(scale.on),
+    '--accent-secondary': channels(scale.secondary),
+    '--accent-soft': channels(soft),
+    '--accent-light': scale.accentLight,
+    '--accent-dark': scale.accentDark,
+    '--accent-on': scale.on,
+    '--accent-rgb': rgbaChannels(scale.accent),
+    '--accent-light-rgb': rgbaChannels(scale.accentLight),
+    '--accent-secondary-rgb': rgbaChannels(scale.secondary),
+    '--theme-primary': scale.accent,
+    '--theme-secondary': scale.accentLight,
+    '--theme-border': scale.accent,
+    '--theme-surface': soft,
+    '--color-primary': scale.accent,
+    '--color-primary-hover': scale.accentLight,
+    '--color-primary-soft': soft,
   };
   Object.entries(variables).forEach(([name, value]) => root.style.setProperty(name, value));
+  root.dataset.accent = selection.id;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', soft);
 }
 
-export function applyTheme(theme: ThemeId) {
-  const option = THEME_OPTIONS.find((item) => item.id === theme) ?? THEME_OPTIONS[0];
-  document.documentElement.dataset.theme = option.id;
-  syncThemeVariables(option);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', option.surface);
+export function applyAccent(selection: AccentSelection) {
+  syncAccentVariables(selection);
   try {
-    localStorage.setItem(THEME_STORAGE_KEY, option.id);
+    localStorage.setItem(
+      ACCENT_STORAGE_KEY,
+      selection.id === CUSTOM_ACCENT_ID ? `${CUSTOM_ACCENT_ID}:${selection.hex}` : selection.id,
+    );
   } catch {
     // 主题仍在当前页面生效，仅在无法写入时不持久化。
   }
+}
+
+/** 深色模式切换后重新同步当前主题的三阶色阶 */
+export function watchThemeMode(onChange?: (mode: ThemeMode) => void) {
+  const root = document.documentElement;
+  const observer = new MutationObserver(() => {
+    const mode = getMode();
+    syncAccentVariables(getStoredAccent());
+    onChange?.(mode);
+  });
+  observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  return () => observer.disconnect();
 }

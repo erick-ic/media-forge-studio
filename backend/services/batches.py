@@ -1,5 +1,40 @@
+import os
 import shutil
+import stat
 from pathlib import Path
+
+# macOS 的不可变标记，带这些标记的文件无法被删除
+_IMMUTABLE_FLAGS = (
+    getattr(stat, "UF_IMMUTABLE", 0)
+    | getattr(stat, "UF_APPEND", 0)
+    | getattr(stat, "SF_IMMUTABLE", 0)
+    | getattr(stat, "SF_APPEND", 0)
+)
+
+
+def clear_immutable_flags(path: Path) -> None:
+    if not hasattr(os, "chflags"):
+        return
+    try:
+        flags = path.lstat().st_flags
+    except OSError:
+        return
+    if flags & _IMMUTABLE_FLAGS:
+        try:
+            os.chflags(path, flags & ~_IMMUTABLE_FLAGS)
+        except OSError:
+            pass
+
+
+def remove_path(path: Path) -> None:
+    # 删除前先清除不可变标记，避免 PermissionError: Operation not permitted
+    if path.is_dir() and not path.is_symlink():
+        for item in [path, *path.rglob("*")]:
+            clear_immutable_flags(item)
+        shutil.rmtree(path)
+    else:
+        clear_immutable_flags(path)
+        path.unlink(missing_ok=True)
 
 
 def _path_size(path: Path) -> int:
@@ -38,10 +73,7 @@ def clear_project_caches(project_root: Path, data_dir: Path) -> int:
             continue
         removed.add(target)
         freed_bytes += _path_size(target)
-        if target.is_dir() and not target.is_symlink():
-            shutil.rmtree(target)
-        else:
-            target.unlink(missing_ok=True)
+        remove_path(target)
     return freed_bytes
 
 
@@ -50,10 +82,7 @@ def clear_cached_batches(settings, repository, keep_upload_id: str | None = None
         for path in directory.iterdir():
             if directory == settings.uploads_dir and path.name == keep_upload_id:
                 continue
-            if path.is_dir():
-                shutil.rmtree(path)
-            else:
-                path.unlink(missing_ok=True)
+            remove_path(path)
     repository.clear()
 
 

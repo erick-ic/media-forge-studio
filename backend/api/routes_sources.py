@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import queue
 import re
 import shutil
@@ -80,8 +81,12 @@ async def upload_files(request: Request, files: list[UploadFile] = File(...)):
     }
 
 
-NATIVE_PICKER_SCRIPT = """
-set selectedFiles to choose file with prompt "选择要查重的视频" multiple selections allowed true
+def _native_picker_script(extensions: set[str]) -> str:
+    # 文件类型限定为影片与全部受支持的扩展名，使选择器里只能挑选视频
+    file_types = ["public.movie"] + sorted(extension.lstrip(".") for extension in extensions)
+    type_list = ", ".join(f'"{value}"' for value in file_types)
+    return f"""
+set selectedFiles to choose file with prompt "选择要查重的视频" multiple selections allowed true of type {{{type_list}}}
 set output to ""
 repeat with selectedFile in selectedFiles
     set output to output & (POSIX path of selectedFile) & linefeed
@@ -95,7 +100,9 @@ def _copy_with_progress(source: Path, target: Path, on_chunk) -> None:
         while chunk := reader.read(CHUNK_SIZE):
             writer.write(chunk)
             on_chunk(len(chunk))
-    shutil.copystat(source, target)
+    # 只同步时间戳：copystat 会连带复制 uchg 等不可变标记，导致检验副本无法删除
+    info = source.stat()
+    os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns))
 
 
 @router.post("/uploads/native")
@@ -115,7 +122,7 @@ def upload_native_files(request: Request, upload_id: str | None = None):
 
     try:
         completed = subprocess.run(
-            ["osascript", "-e", NATIVE_PICKER_SCRIPT],
+            ["osascript", "-e", _native_picker_script(settings.supported_extensions)],
             capture_output=True,
             text=True,
             check=False,

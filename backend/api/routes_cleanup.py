@@ -5,6 +5,7 @@ from send2trash import send2trash
 
 from backend.api.schemas import CleanupRequest
 from backend.core.sources import get_upload_source_paths
+from backend.services.batches import clear_immutable_flags, remove_path
 
 
 router = APIRouter(prefix="/api/cleanup", tags=["cleanup"])
@@ -54,18 +55,20 @@ def cleanup_files(payload: CleanupRequest, request: Request):
                 target = Path(original)
                 if not target.is_file():
                     raise RuntimeError("原始文件已不存在或已移动")
+                # 带 uchg 等不可变标记的文件无法移入回收站，先清除标记
+                clear_immutable_flags(target)
                 send2trash(str(target))
                 destination = "系统回收站"
                 # 检验副本只是校验过程文件，从这里直接删除，不进入回收站
                 try:
-                    copy_path.unlink(missing_ok=True)
+                    remove_path(copy_path)
                 except OSError:
                     pass
             else:
                 target = copy_path
                 if not target.is_file():
                     raise RuntimeError("文件不存在或已被清理")
-                target.unlink()
+                remove_path(target)
                 destination = "检验副本已删除"
             repository.record_cleanup(
                 payload.job_id, file_id, payload.action, str(target), destination,

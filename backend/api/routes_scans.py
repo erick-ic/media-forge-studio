@@ -64,7 +64,6 @@ def _sse(event: str, data: dict) -> str:
 async def scan_events(job_id: str, request: Request):
     job = _job(request, job_id)
     bus = request.app.state.events
-    repository = request.app.state.repository
     subscriber = bus.subscribe(job_id)
 
     async def stream():
