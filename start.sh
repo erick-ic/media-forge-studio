@@ -41,7 +41,7 @@ cleanup() {
     kill -TERM "$BROWSER_PID" 2>/dev/null || true
   fi
   if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
-    echo "正在停止 media-dedup-studio..."
+    echo "正在停止 media-forge-studio..."
     kill -TERM "$SERVER_PID" 2>/dev/null || true
   fi
   if [[ -n "$BROWSER_PID" ]]; then
@@ -53,7 +53,7 @@ cleanup() {
 }
 trap cleanup INT TERM EXIT
 
-echo "media-dedup-studio 正在启动：${URL}"
+echo "media-forge-studio 正在启动：${URL}"
 echo "按 Ctrl+C 停止服务"
 .venv/bin/python -m uvicorn backend.main:app --host "$HOST" --port "$PORT" &
 SERVER_PID=$!

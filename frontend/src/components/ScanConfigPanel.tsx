@@ -143,7 +143,7 @@ export default function ScanConfigPanel({ kind, config, sourceReady, busy, onCha
           disabled={busy}
           onChange={(value) => update('max_workers', Math.round(value))}
         />
-        <div className={kind === 'video' ? undefined : 'invisible'}>
+        {kind === 'video' && (
           <SliderControl
             id="frame-count"
             label="抽帧数量"
@@ -156,10 +156,10 @@ export default function ScanConfigPanel({ kind, config, sourceReady, busy, onCha
             step={1}
             recommended={defaults.frame_count}
             format={(value) => `${value}`}
-            disabled={busy || kind !== 'video'}
+            disabled={busy}
             onChange={(value) => update('frame_count', Math.round(value))}
           />
-        </div>
+        )}
       </div>
 
       <div className="mt-auto shrink-0 border-t border-white/60 pt-3.5">

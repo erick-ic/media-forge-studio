@@ -45,6 +45,23 @@ def _path_size(path: Path) -> int:
     return sum(item.stat().st_size for item in path.rglob("*") if item.is_file())
 
 
+def _clear_dir_contents(directory: Path, protected_resolved: set[str]) -> int:
+    """清空目录内容，跳过受保护的已解析路径，返回实际释放的字节数。"""
+    if not directory.is_dir():
+        return 0
+    freed = 0
+    for path in list(directory.iterdir()):
+        try:
+            resolved = str(path.resolve())
+        except OSError:
+            resolved = str(path)
+        if resolved in protected_resolved:
+            continue
+        freed += _path_size(path)
+        remove_path(path)
+    return freed
+
+
 def clear_project_caches(project_root: Path, data_dir: Path) -> int:
     targets = [
         project_root / ".pytest_cache",
@@ -86,12 +103,18 @@ def clear_cached_batches(settings, repository, keep_upload_id: str | None = None
     repository.clear()
 
 
-def clear_application_caches(settings, repository, project_root: Path) -> int:
+def clear_application_caches(
+    settings, repository, project_root: Path, protected_paths: set[str] | None = None
+) -> int:
+    protected = protected_paths or set()
     freed_bytes = clear_project_caches(project_root, settings.data_dir)
     for directory in (settings.uploads_dir, settings.thumbnails_dir):
         freed_bytes += _path_size(directory)
     database_before = settings.database_path.stat().st_size if settings.database_path.is_file() else 0
     clear_cached_batches(settings, repository)
+    # 清理转换拖拽上传的临时源文件副本：仅删除未被运行中任务引用的文件。
+    # 该目录（conversion_tmp）与转换输出目录完全独立，不会误删已完成的转换产物。
+    freed_bytes += _clear_dir_contents(settings.conversion_tmp_dir, protected)
     repository.db.execute("VACUUM")
     database_after = settings.database_path.stat().st_size if settings.database_path.is_file() else 0
     return freed_bytes + max(0, database_before - database_after)

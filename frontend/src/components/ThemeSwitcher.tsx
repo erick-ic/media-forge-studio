@@ -24,24 +24,46 @@ export default function ThemeSwitcher() {
   });
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const colorInputRef = useRef<HTMLInputElement>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
   const currentPreset = ACCENT_PRESETS.find((preset) => preset.id === selection.id);
   const currentLabel = currentPreset?.label ?? '自定义取色';
   const currentAccent = selection.id === CUSTOM_ACCENT_ID ? selection.hex : currentPreset?.light.accent ?? '#007aff';
 
   useEffect(() => {
     if (!open) return;
+    restoreFocusRef.current = document.activeElement as HTMLElement | null;
+    const focusSelector = 'button:not([disabled]), input:not(.sr-only):not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const firstFocusable = panelRef.current?.querySelector<HTMLElement>(focusSelector);
+    firstFocusable?.focus();
     const closeOnOutsideClick = (event: MouseEvent) => {
       if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false);
     };
+    // Tab 到面板两端时关闭并归还焦点，避免焦点逃逸到背景
+    const closeOnTabBoundary = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || !panelRef.current) return;
+      const focusables = Array.from(panelRef.current.querySelectorAll<HTMLElement>(focusSelector));
+      if (focusables.length === 0) { setOpen(false); return; }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if ((event.shiftKey && active === first) || (!event.shiftKey && active === last)) {
+        event.preventDefault();
+        setOpen(false);
+      }
+    };
     document.addEventListener('mousedown', closeOnOutsideClick);
     window.addEventListener('keydown', closeOnEscape);
+    window.addEventListener('keydown', closeOnTabBoundary);
     return () => {
       document.removeEventListener('mousedown', closeOnOutsideClick);
       window.removeEventListener('keydown', closeOnEscape);
+      window.removeEventListener('keydown', closeOnTabBoundary);
+      restoreFocusRef.current?.focus();
     };
   }, [open]);
 
@@ -79,6 +101,7 @@ export default function ThemeSwitcher() {
 
       {open && (
         <div
+          ref={panelRef}
           role="dialog"
           aria-label="主题色设置"
           className="absolute right-0 top-11 z-50 w-[calc(100vw-2rem)] max-w-[324px] rounded-2xl border border-white/80 bg-white/90 p-3.5 shadow-[0_18px_60px_rgba(15,23,42,0.16)] backdrop-blur-2xl animate-enter"

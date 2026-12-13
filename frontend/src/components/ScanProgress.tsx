@@ -39,9 +39,19 @@ export default function ScanProgress({ job, logs, active, connection, canStop, s
   const completed = job ? isSuccessfulStatus(job.status) : false;
   const stage = job ? job.stage : '正在创建扫描任务';
 
+  const wasExpandedRef = useRef(false);
   useEffect(() => {
     const element = logContainer.current;
-    if (element) element.scrollTop = element.scrollHeight;
+    if (!element) return;
+    if (showLogs && !wasExpandedRef.current) {
+      // 刚展开日志，滚到底部
+      element.scrollTop = element.scrollHeight;
+    } else if (showLogs) {
+      // 已展开时仅当用户停留在底部附近才跟随新日志，避免打断向上翻阅
+      const nearBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+      if (nearBottom) element.scrollTop = element.scrollHeight;
+    }
+    wasExpandedRef.current = showLogs;
   }, [logs, showLogs]);
 
   const statusText = stopping ? '正在停止' : cancelled ? '已停止' : failed ? '任务失败' : completed ? '已完成' : active ? '正在扫描' : '等待中';

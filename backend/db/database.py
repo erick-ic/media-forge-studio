@@ -28,6 +28,11 @@ class Database:
                 SET status = 'interrupted', error = '服务重启，扫描任务中断'
                 WHERE status IN ('queued', 'running')"""
             )
+            self._connection.execute(
+                """UPDATE conversion_jobs
+                SET status = 'interrupted', error = '服务重启，转换任务中断'
+                WHERE status IN ('queued', 'running')"""
+            )
             self._connection.commit()
 
     def _migrate(self) -> None:

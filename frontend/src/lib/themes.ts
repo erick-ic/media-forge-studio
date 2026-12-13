@@ -1,7 +1,7 @@
 const LEGACY_STORAGE_KEY = 'vid-dedup-studio-theme';
-// 改名前的主题存储键，用于平滑迁移已保存的主题，避免改名后用户设置丢失
-const PREV_ACCENT_STORAGE_KEY = 'vid-dedup-studio-accent';
-export const ACCENT_STORAGE_KEY = 'media-dedup-studio-accent';
+// 历史版本的强调色存储键，用于平滑迁移已保存的主题，避免重命名后用户设置丢失
+const LEGACY_ACCENT_STORAGE_KEYS = ['vid-dedup-studio-accent', 'media-dedup-studio-accent'];
+export const ACCENT_STORAGE_KEY = 'media-forge-studio-accent';
 export const CUSTOM_ACCENT_ID = 'custom';
 export const DEFAULT_CUSTOM_HEX = '#3b82f6';
 
@@ -83,13 +83,13 @@ function darken(hex: string, factor: number) {
   return toHex({ r: r * factor, g: g * factor, b: b * factor });
 }
 
-/** 生成三阶光学色阶，未指定文字色时按感知亮度自动反色 */
+/** 生成三阶光学色阶；按钮统一使用白色文字，保证各主题观感一致 */
 export function buildScale(accent: string, secondary: string, on?: string): AccentScale {
   return {
     accent,
     accentLight: lighten(accent, 0.16),
     accentDark: darken(accent, 0.84),
-    on: on ?? (luminance(accent) > 0.62 ? '#09090b' : '#ffffff'),
+    on: on ?? '#ffffff',
     secondary,
   };
 }
@@ -107,7 +107,7 @@ export const ACCENT_PRESETS: AccentPreset[] = [
     label: '极简黑白',
     inspiration: 'Vercel / Framer',
     light: buildScale('#18181b', '#52525b', '#ffffff'),
-    dark: buildScale('#f4f4f5', '#a1a1aa', '#09090b'),
+    dark: buildScale('#f4f4f5', '#a1a1aa', '#ffffff'),
   },
   {
     id: 'indigo',
@@ -134,50 +134,50 @@ export const ACCENT_PRESETS: AccentPreset[] = [
     id: 'emerald',
     label: '薄荷碧青',
     inspiration: 'Supabase / Tailwind',
-    light: buildScale('#10b981', '#06b6d4', '#09090b'),
-    dark: buildScale('#34d399', '#22d3ee', '#09090b'),
+    light: buildScale('#10b981', '#06b6d4', '#ffffff'),
+    dark: buildScale('#34d399', '#22d3ee', '#ffffff'),
   },
   {
     id: 'cyan',
     label: '赛博青蓝',
     inspiration: 'Tailwind / Webflow',
-    light: buildScale('#06b6d4', '#38bdf8', '#09090b'),
-    dark: buildScale('#22d3ee', '#38bdf8', '#09090b'),
+    light: buildScale('#06b6d4', '#38bdf8', '#ffffff'),
+    dark: buildScale('#22d3ee', '#38bdf8', '#ffffff'),
   },
   {
     id: 'orange',
     label: '爱马仕暖橙',
     inspiration: 'Raycast / Blender',
-    light: buildScale('#f97316', '#f59e0b', '#09090b'),
-    dark: buildScale('#fb923c', '#fbbf24', '#09090b'),
+    light: buildScale('#f97316', '#f59e0b', '#ffffff'),
+    dark: buildScale('#fb923c', '#fbbf24', '#ffffff'),
   },
   {
     id: 'pink',
     label: '霓虹洋红',
     inspiration: 'Figma / Dribbble',
-    light: buildScale('#ec4899', '#a855f7', '#09090b'),
-    dark: buildScale('#f472b6', '#c084fc', '#09090b'),
+    light: buildScale('#ec4899', '#a855f7', '#ffffff'),
+    dark: buildScale('#f472b6', '#c084fc', '#ffffff'),
   },
   {
     id: 'rose',
     label: '珊瑚朱红',
     inspiration: 'Figma Coral / Asana',
-    light: buildScale('#f43f5e', '#f97316', '#09090b'),
-    dark: buildScale('#fb7185', '#fb923c', '#09090b'),
+    light: buildScale('#f43f5e', '#f97316', '#ffffff'),
+    dark: buildScale('#fb7185', '#fb923c', '#ffffff'),
   },
   {
     id: 'slate',
     label: '冷调岩灰',
     inspiration: 'macOS Pro / Notion',
     light: buildScale('#475569', '#64748b', '#ffffff'),
-    dark: buildScale('#94a3b8', '#64748b', '#09090b'),
+    dark: buildScale('#94a3b8', '#64748b', '#ffffff'),
   },
   {
     id: 'gold',
     label: '熔金柠黄',
     inspiration: 'GitHub / Duolingo',
-    light: buildScale('#eab308', '#f59e0b', '#09090b'),
-    dark: buildScale('#facc15', '#fbbf24', '#09090b'),
+    light: buildScale('#eab308', '#f59e0b', '#ffffff'),
+    dark: buildScale('#facc15', '#fbbf24', '#ffffff'),
   },
 ];
 
@@ -202,14 +202,16 @@ export function getStoredAccent(): AccentSelection {
     }
     const preset = ACCENT_PRESETS.find((item) => item.id === stored);
     if (preset) return { id: preset.id as AccentId, hex: preset.light.accent };
-    // 兼容改名前的主题存储：优先读取旧键，实现无感知迁移
-    const previous = localStorage.getItem(PREV_ACCENT_STORAGE_KEY);
-    if (previous?.startsWith(`${CUSTOM_ACCENT_ID}:`)) {
-      const hex = previous.slice(CUSTOM_ACCENT_ID.length + 1);
-      if (/^#[0-9a-f]{6}$/i.test(hex)) return { id: CUSTOM_ACCENT_ID, hex };
+    // 兼容历史版本的主题存储：依次读取旧键，实现无感知迁移
+    for (const key of LEGACY_ACCENT_STORAGE_KEYS) {
+      const previous = localStorage.getItem(key);
+      if (previous?.startsWith(`${CUSTOM_ACCENT_ID}:`)) {
+        const hex = previous.slice(CUSTOM_ACCENT_ID.length + 1);
+        if (/^#[0-9a-f]{6}$/i.test(hex)) return { id: CUSTOM_ACCENT_ID, hex };
+      }
+      const previousPreset = ACCENT_PRESETS.find((item) => item.id === previous);
+      if (previousPreset) return { id: previousPreset.id as AccentId, hex: previousPreset.light.accent };
     }
-    const previousPreset = ACCENT_PRESETS.find((item) => item.id === previous);
-    if (previousPreset) return { id: previousPreset.id as AccentId, hex: previousPreset.light.accent };
     // 兼容旧版主题存储
     const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
     const legacyMap: Record<string, AccentId> = {
@@ -238,7 +240,7 @@ export function resolveScale(selection: AccentSelection, mode: ThemeMode): Accen
     return buildScale(
       selection.hex,
       toHex({ r: clamp(r + 25), g: clamp(g - 15), b: clamp(b + 35) }),
-      luminance(selection.hex) > 0.62 ? '#09090b' : '#ffffff',
+      '#ffffff',
     );
   }
   const preset = ACCENT_PRESETS.find((item) => item.id === selection.id) ?? ACCENT_PRESETS[0];

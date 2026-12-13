@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Eraser, LoaderCircle, Square, Trash2, X } from 'lucide-react';
 
 interface ConfirmDialogProps {
-  mode: 'cleanup' | 'stop' | 'cache';
+  mode: 'cleanup' | 'stop' | 'cache' | 'delete' | 'clearRecords';
   count?: number;
   busy: boolean;
   onCancel: () => void;
@@ -26,28 +27,84 @@ const COPY = {
   },
   cache: {
     title: '清理应用缓存？',
-    effect: '将删除当前批次的上传副本、缩略图、扫描记录，以及项目内的 Python、测试和构建工具缓存。',
-    footnote: '不会删除原始文件、源码、依赖或生产构建文件。',
+    effect: '将删除上传副本、缩略图、扫描记录、转换临时文件，以及项目内的 Python、测试和构建工具缓存。',
+    footnote: '不会删除原始文件、转换输出目录中的文件、源码、依赖或生产构建文件。',
     confirmLabel: '清理缓存',
     busyLabel: '正在清理…',
+  },
+  delete: {
+    title: '删除该转换任务？',
+    effect: '将从任务队列中移除该记录，并删除已生成的输出文件；原始视频不会被删除。',
+    footnote: '如需保留转换结果，请先在 Finder 中确认后再删除。',
+    confirmLabel: '删除任务',
+    busyLabel: '正在删除…',
+  },
+  clearRecords: {
+    title: '清除任务记录？',
+    effect: '将移除列表中已结束的任务记录，已转换的文件会保留在输出目录中。',
+    footnote: '进行中的任务不会被清除。',
+    confirmLabel: '清除记录',
+    busyLabel: '正在清除…',
   },
 } as const;
 
 export default function ConfirmDialog({ mode, count = 0, busy, onCancel, onConfirm }: ConfirmDialogProps) {
   const stopping = mode === 'stop';
   const clearingCache = mode === 'cache';
-  const destructive = stopping || clearingCache;
+  const deleting = mode === 'delete';
+  const clearingRecords = mode === 'clearRecords';
+  const destructive = stopping || clearingCache || deleting;
   const content = COPY[mode];
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
+
+  // 打开时把焦点移入对话框，关闭时归还给触发元素
+  useEffect(() => {
+    restoreFocusRef.current = document.activeElement as HTMLElement | null;
+    const container = dialogRef.current;
+    const focusable = container?.querySelector<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    );
+    (focusable ?? container)?.focus();
+    return () => {
+      restoreFocusRef.current?.focus();
+    };
+  }, []);
+
+  // 焦点陷阱：Tab 在对话框内循环，Escape 关闭
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) onCancel();
+      if (event.key === 'Escape' && !busy) {
+        onCancel();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const container = dialogRef.current;
+      if (!container) return;
+      const focusables = Array.from(
+        container.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !container.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !container.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [busy, onCancel]);
 
-  return (
+  // 通过 Portal 挂到 body，避免被父级 backdrop-filter 创建的包含块限制定位
+  return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/30 p-4 backdrop-blur-[3px]"
       role="presentation"
@@ -60,6 +117,8 @@ export default function ConfirmDialog({ mode, count = 0, busy, onCancel, onConfi
         aria-modal="true"
         aria-labelledby="confirm-title"
         aria-describedby="confirm-effect"
+        ref={dialogRef}
+        tabIndex={-1}
         className="relative w-full max-w-sm rounded-2xl border border-white/70 bg-white/80 p-6 text-center shadow-2xl backdrop-blur-2xl animate-enter"
       >
         <button
@@ -73,7 +132,7 @@ export default function ConfirmDialog({ mode, count = 0, busy, onCancel, onConfi
         </button>
 
         <div className={`mx-auto flex h-12 w-12 items-center justify-center rounded-2xl ${destructive ? 'bg-red-50 text-red-600' : 'bg-accent/10 text-accent-text'}`}>
-          {stopping ? <Square className="h-5 w-5 fill-current" /> : clearingCache ? <Eraser className="h-5 w-5" /> : <Trash2 className="h-5 w-5" />}
+          {stopping ? <Square className="h-5 w-5 fill-current" /> : clearingCache || clearingRecords ? <Eraser className="h-5 w-5" /> : <Trash2 className="h-5 w-5" />}
         </div>
 
         <h3 id="confirm-title" className="mt-4 text-base font-semibold text-slate-900">{content.title}</h3>
@@ -101,11 +160,12 @@ export default function ConfirmDialog({ mode, count = 0, busy, onCancel, onConfi
             disabled={busy}
             onClick={onConfirm}
           >
-            {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : stopping ? <Square className="h-4 w-4 fill-current" /> : clearingCache ? <Eraser className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
+            {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : stopping ? <Square className="h-4 w-4 fill-current" /> : clearingCache || clearingRecords ? <Eraser className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
             {busy ? content.busyLabel : content.confirmLabel}
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -89,3 +89,99 @@ export interface CleanupResult {
   destination: string | null;
   error: string | null;
 }
+
+// ---- 视频转换模式 ----
+
+export type AppMode = 'dedup' | 'convert';
+
+export type ConversionStatus =
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'interrupted';
+
+export type EncoderKind = 'remux' | 'hw' | 'sw' | 'audio';
+
+export interface MediaProbe {
+  path: string;
+  name: string;
+  size: number | null;
+  duration: number | null;
+  container: string | null;
+  video: {
+    codec: string | null;
+    width: number | null;
+    height: number | null;
+    pix_fmt: string | null;
+    fps: number | null;
+    bitrate: number | null;
+  } | null;
+  audio: Array<{
+    codec: string | null;
+    channels: number | null;
+    sample_rate: number | null;
+    bitrate: number | null;
+  }>;
+  remux_eligible: boolean;
+}
+
+export interface ConversionPreset {
+  id: string;
+  label: string;
+  description: string;
+  extension: string;
+  encoder_kind: EncoderKind;
+  /** 预设推荐音频策略：copy / aac / null（无音频） */
+  default_audio: 'copy' | 'aac' | null;
+  available: boolean;
+}
+
+export interface ConversionOptions {
+  resolution?: number | null;
+  quality?: number | null;
+  audio?: 'copy' | 'aac' | 'mute' | null;
+  start?: number | null;
+  end?: number | null;
+}
+
+export interface ConversionJob {
+  id: string;
+  source_path: string;
+  output_path: string | null;
+  preset_id: string;
+  options: ConversionOptions;
+  status: ConversionStatus;
+  stage: string;
+  progress: number | null;
+  speed: number | null;
+  eta_seconds: number | null;
+  source_size: number | null;
+  output_size: number | null;
+  duration_sec: number | null;
+  error: string | null;
+  log_tail: Array<{ time: string; level: string; message: string }>;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface ConversionSettings {
+  output_dir: string;
+  max_concurrent_hw: number;
+  max_concurrent_sw: number;
+}
+
+export interface SystemInfo {
+  ffmpeg_path: string | null;
+  ffmpeg_version: string | null;
+  ffprobe_path: string | null;
+  ffprobe_version: string | null;
+  hardware_encoders: string[];
+  output_dir: string;
+  max_concurrent_hw: number;
+  max_concurrent_sw: number;
+  disk_free_bytes: number | null;
+  disk_total_bytes: number | null;
+}

@@ -117,4 +117,29 @@ CREATE INDEX IF NOT EXISTS idx_match_pairs_job ON match_pairs(job_id);
 CREATE INDEX IF NOT EXISTS idx_groups_job ON duplicate_groups(job_id);
 CREATE INDEX IF NOT EXISTS idx_group_members_group ON duplicate_group_members(group_id);
 
-PRAGMA user_version = 2;
+-- 视频转换任务：与查重任务完全隔离，缓存清理不触碰此表与转换输出
+CREATE TABLE IF NOT EXISTS conversion_jobs (
+    id TEXT PRIMARY KEY,
+    source_path TEXT NOT NULL,
+    output_path TEXT,
+    preset_id TEXT NOT NULL,
+    options_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'queued',
+    stage TEXT NOT NULL DEFAULT 'queued',
+    progress REAL NOT NULL DEFAULT 0,
+    speed REAL,
+    eta_seconds REAL,
+    source_size INTEGER,
+    output_size INTEGER,
+    duration_sec REAL,
+    error TEXT,
+    log_tail_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    completed_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_conversion_jobs_status ON conversion_jobs(status);
+CREATE INDEX IF NOT EXISTS idx_conversion_jobs_created ON conversion_jobs(created_at);
+
+PRAGMA user_version = 3;

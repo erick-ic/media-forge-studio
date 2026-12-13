@@ -1,10 +1,13 @@
 import shutil
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 
 from backend.config import ROOT_DIR
+from backend.core.converter.environment import probe_disk
 from backend.core.hashing import HashCalculator
 from backend.services.batches import clear_application_caches
+from backend.services.conversion_settings import load_conversion_settings
 
 
 router = APIRouter(prefix="/api/system", tags=["system"])
@@ -22,12 +25,32 @@ def health():
     }
 
 
+@router.get("/info")
+def system_info(request: Request):
+    """转换模式的环境自检：FFmpeg 版本、硬件编码器、输出目录与磁盘空间。"""
+    settings = request.app.state.settings
+    conv = load_conversion_settings(settings)
+    output_dir = Path(conv["output_dir"]).expanduser()
+    disk = probe_disk(output_dir)
+    return {
+        **request.app.state.ffmpeg_info,
+        "output_dir": str(output_dir),
+        "max_concurrent_hw": conv["max_concurrent_hw"],
+        "max_concurrent_sw": conv["max_concurrent_sw"],
+        "disk_free_bytes": disk["disk_free_bytes"],
+        "disk_total_bytes": disk["disk_total_bytes"],
+    }
+
+
 @router.post("/cache/cleanup")
 def cleanup_application_caches(request: Request):
     if request.url.hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise HTTPException(status_code=403, detail="仅允许从本机页面清理缓存")
-    confirmation = request.headers.get("x-media-dedup-cache-cleanup") or request.headers.get(
-        "x-vid-dedup-cache-cleanup"
+    # 主确认头为 X-Media-Forge-Cache-Cleanup；旧头保留为兼容兜底（平滑升级）。
+    confirmation = (
+        request.headers.get("x-media-forge-cache-cleanup")
+        or request.headers.get("x-media-dedup-cache-cleanup")
+        or request.headers.get("x-vid-dedup-cache-cleanup")
     )
     if confirmation != "confirm":
         raise HTTPException(status_code=400, detail="缺少缓存清理确认")
@@ -37,9 +60,18 @@ def cleanup_application_caches(request: Request):
     if running and running["count"]:
         raise HTTPException(status_code=409, detail="请先停止扫描，再清理缓存")
     settings = request.app.state.settings
+    # 运行中/排队中的转换任务源文件受保护，避免删除正在读取的临时文件；
+    # 已结束任务的转换临时副本可安全清理（输出文件在独立的输出目录，不受影响）。
+    protected_rows = request.app.state.database.fetchall(
+        "SELECT source_path FROM conversion_jobs WHERE status IN ('queued', 'running')"
+    )
+    protected_paths = {
+        str(Path(row["source_path"]).resolve())
+        for row in protected_rows if row["source_path"]
+    }
     try:
         freed_bytes = clear_application_caches(
-            settings, request.app.state.repository, ROOT_DIR
+            settings, request.app.state.repository, ROOT_DIR, protected_paths
         )
     except OSError as error:
         raise HTTPException(status_code=500, detail=f"缓存清理失败: {error}") from error

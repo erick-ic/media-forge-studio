@@ -1,11 +1,17 @@
 import type {
   CleanupResult,
+  ConversionJob,
+  ConversionOptions,
+  ConversionPreset,
+  ConversionSettings,
   DuplicateGroup,
   MediaKind,
+  MediaProbe,
   ScanConfig,
   ScanJob,
   ScanSource,
   FileOpenAction,
+  SystemInfo,
   UploadResult,
 } from '../types';
 
@@ -82,7 +88,7 @@ export const api = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-Media-Dedup-Cache-Cleanup': 'confirm',
+        'X-Media-Forge-Cache-Cleanup': 'confirm',
       },
       body: '{}',
     });
@@ -122,7 +128,93 @@ export const api = {
       { method: 'POST' },
     );
   },
+
+  // ---- 视频转换 ----
+
+  getSystemInfo() {
+    return request<SystemInfo>('/system/info');
+  },
+
+  getConversionPresets() {
+    return request<{ presets: ConversionPreset[] }>('/conversions/presets');
+  },
+
+  getConversionSettings() {
+    return request<ConversionSettings>('/conversions/settings');
+  },
+
+  updateConversionSettings(patch: Partial<ConversionSettings>) {
+    return request<ConversionSettings>(
+      '/conversions/settings',
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      },
+    );
+  },
+
+  selectConversionOutputDir() {
+    return request<{ path: string }>('/conversions/select-output-dir', { method: 'POST' });
+  },
+
+  importNativeForConversion() {
+    return request<{ files: MediaProbe[] }>('/conversions/import-native', { method: 'POST' });
+  },
+
+  uploadForConversion(files: File[]) {
+    const form = new FormData();
+    files.forEach((file) => form.append('files', file));
+    return request<{ files: MediaProbe[] }>('/conversions/upload', {
+      method: 'POST',
+      body: form,
+    });
+  },
+
+  createConversionJobs(paths: string[], presetId: string, options: ConversionOptions) {
+    return request<{ jobs: ConversionJob[]; errors: Array<{ path: string; error: string }> }>(
+      '/conversions',
+      jsonBody({ paths, preset_id: presetId, options }),
+    );
+  },
+
+  getConversions() {
+    return request<{ jobs: ConversionJob[] }>('/conversions');
+  },
+
+  getConversion(jobId: string) {
+    return request<{ job: ConversionJob }>(`/conversions/${encodeURIComponent(jobId)}`);
+  },
+
+  cancelConversion(jobId: string) {
+    return request<{ status: string }>(
+      `/conversions/${encodeURIComponent(jobId)}/cancel`,
+      { method: 'POST' },
+    );
+  },
+
+  deleteConversion(jobId: string, deleteOutput = true) {
+    return request<{ status: string }>(
+      `/conversions/${encodeURIComponent(jobId)}?delete_output=${deleteOutput ? 'true' : 'false'}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  revealConversion(jobId: string) {
+    return request<{ status: string }>(
+      `/conversions/${encodeURIComponent(jobId)}/reveal`,
+      { method: 'POST' },
+    );
+  },
 };
+
+export function conversionEventsPath(jobId: string) {
+  return `/api/conversions/${encodeURIComponent(jobId)}/events`;
+}
+
+export function conversionDownloadPath(jobId: string) {
+  return `/api/conversions/${encodeURIComponent(jobId)}/download`;
+}
 
 export function getErrorMessage(error: unknown) {
   if (error instanceof ApiError) return error.message;

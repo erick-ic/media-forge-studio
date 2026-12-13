@@ -7,22 +7,31 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 MediaKind = Literal["video", "image"]
 
 
+def default_conversion_output_dir() -> Path:
+    """转换产物的默认输出目录（用户可在设置中覆盖）。"""
+    return Path.home() / "Downloads" / "ConvertedVideos"
+
+
 class Settings:
     def __init__(self, data_dir: Path | None = None) -> None:
         import os
 
         self.data_dir = data_dir or Path(
             os.environ.get(
-                "MEDIA_DEDUP_DATA_DIR",
+                "MEDIA_FORGE_DATA_DIR",
                 os.environ.get(
-                    "VID_DEDUP_DATA_DIR",
-                    str(Path.home() / "Library" / "Caches" / "media-dedup-studio"),
+                    "MEDIA_DEDUP_DATA_DIR",
+                    os.environ.get(
+                        "VID_DEDUP_DATA_DIR",
+                        str(Path.home() / "Library" / "Caches" / "media-forge-studio"),
+                    ),
                 ),
             )
         ).expanduser().resolve()
         self.database_path = self.data_dir / "app.db"
         self.uploads_dir = self.data_dir / "uploads"
         self.thumbnails_dir = self.data_dir / "thumbnails"
+        self.conversion_tmp_dir = self.data_dir / "conversion_tmp"
         self.frontend_dist = ROOT_DIR / "frontend" / "dist"
         self.supported_extensions = {
             ".mp4", ".m4v", ".mov", ".qt", ".mkv", ".webm", ".avi", ".divx",
@@ -38,6 +47,7 @@ class Settings:
             self.data_dir,
             self.uploads_dir,
             self.thumbnails_dir,
+            self.conversion_tmp_dir,
         ):
             directory.mkdir(parents=True, exist_ok=True)
 

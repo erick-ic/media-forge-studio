@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "media-dedup-studio"
+name = "media-forge-studio"
 version = "0.1.0"
-description = "本地批量媒体（视频/图片）查重与安全清理工具"
+description = "media-forge-studio：运行在本地的媒体查重与视频转换工作台"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",

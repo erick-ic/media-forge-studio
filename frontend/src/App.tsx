@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Eraser, Film, Image as ImageIcon, LoaderCircle, RefreshCw, ScanSearch, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eraser, Film, Image as ImageIcon, LoaderCircle, RefreshCw, ScanSearch, Wand2, X } from 'lucide-react';
 import ConfirmDialog from './components/ConfirmDialog';
+import ConvertPanel from './components/ConvertPanel';
 import { getRecommendedKeepId, isCleanedMember } from './components/GroupCard';
 import ResultsPanel, { type OperationNotice } from './components/ResultsPanel';
 import ScanConfigPanel from './components/ScanConfigPanel';
@@ -11,6 +12,7 @@ import { api, getErrorMessage } from './lib/api';
 import { defaultScanConfig } from './lib/config';
 import { formatSize, isCancelledStatus, isFailedStatus, isSuccessfulStatus } from './lib/format';
 import type {
+  AppMode,
   DuplicateGroup,
   FileOpenAction,
   GroupMember,
@@ -28,7 +30,21 @@ function makeLog(log: ScanLog): LogItem {
   return { ...log, id: `${Date.now()}-${logSequence}` };
 }
 
+const APP_MODE_STORAGE_KEY = 'media-forge:app-mode';
+
+// 刷新后保持当前模式，避免从转换模式被重置回查重模式
+function readStoredAppMode(): AppMode {
+  try {
+    const stored = localStorage.getItem(APP_MODE_STORAGE_KEY);
+    if (stored === 'dedup' || stored === 'convert') return stored;
+  } catch {
+    // 隐私模式下存储不可用时使用默认模式
+  }
+  return 'dedup';
+}
+
 export default function App() {
+  const [appMode, setAppMode] = useState<AppMode>(readStoredAppMode);
   const [mediaKind, setMediaKind] = useState<MediaKind>('video');
   const [source, setSource] = useState<ScanSource | null>(null);
   const [config, setConfig] = useState<ScanConfig>(defaultScanConfig('video'));
@@ -57,6 +73,36 @@ export default function App() {
   const resultsRef = useRef<HTMLDivElement>(null);
 
   const busy = starting || active || stopping || cacheCleaning;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(APP_MODE_STORAGE_KEY, appMode);
+    } catch {
+      // 隐私模式下存储失败不影响使用
+    }
+  }, [appMode]);
+
+  const switchMode = (mode: AppMode) => {
+    if (mode === appMode) return;
+    // 查重有活动任务时不切走，避免丢失正在进行的扫描上下文；转换任务在服务端持久化，切换不影响。
+    if (busy) return;
+    setAppMode(mode);
+    if (mode === 'convert') {
+      setSource(null);
+      setSourceRevision((revision) => revision + 1);
+      setJobId(null);
+      setJob(null);
+      setGroups([]);
+      setLogs([]);
+      setSelected(new Set());
+      setResultsReady(false);
+      setActive(false);
+      setConnection('closed');
+    }
+    setError('');
+    setNotice(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const switchKind = (kind: MediaKind) => {
     if (kind === mediaKind || busy) return;
@@ -411,32 +457,71 @@ export default function App() {
       <header className="sticky top-0 z-30 border-b border-white/50 bg-white/60 backdrop-blur-2xl">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white shadow-sm"><ScanSearch className="h-4 w-4" /></div>
-            <p className="text-[13px] font-semibold tracking-tight text-slate-900">Media Dedup Studio</p>
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white shadow-sm">
+              <svg viewBox="0 0 24 24" fill="none" className="h-[18px] w-[18px]" aria-hidden="true">
+                <g transform="scale(0.6)">
+                  <g transform="translate(1 1)">
+                    <path
+                      d="M4.50 20.00 L4.62 18.63 L4.85 17.27 L5.21 15.95 L5.68 14.67 L6.26 13.45 L6.94 12.28 L7.73 11.18 L8.60 10.16 L9.56 9.22 L10.59 8.38 L11.69 7.64 L12.85 7.00 L14.06 6.46 L15.30 6.04 L16.57 5.73 L17.86 5.54 L19.16 5.46 L20.46 5.50 L21.74 5.65 L22.99 5.91 L24.22 6.29 L25.40 6.77 L26.53 7.35 L27.60 8.03 L28.60 8.79 L29.52 9.64 L30.37 10.57 L31.12 11.56 L31.78 12.61 L32.34 13.71 L32.80 14.85 L33.15 16.03 L33.40 17.22 L33.54 18.43 L33.57 19.64 L33.49 20.85 L33.31 22.04 L33.02 23.20 L32.63 24.33 L32.15 25.41 L31.57 26.44 L30.91 27.41 L30.16 28.32 L29.35 29.15 L28.46 29.90 L27.51 30.57 L26.52 31.15 L25.48 31.64 L24.40 32.03 L23.30 32.32 L22.18 32.51 L21.06 32.60 L19.93 32.58 L18.82 32.47 L17.73 32.27 L16.66 31.96 L15.63 31.57 L14.64 31.08 L13.71 30.52 L12.83 29.87"
+                      stroke="currentColor"
+                      strokeWidth="4.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <path d="M15.6 15.6v8.8l7.6-4.4z" fill="currentColor" />
+                  </g>
+                </g>
+              </svg>
+            </div>
+            <p className="text-[13px] font-semibold tracking-tight text-slate-900">media-forge-studio</p>
           </div>
           <div className="flex items-center gap-2">
             <div className="flex h-8 items-center rounded-full border border-slate-200/80 bg-white/70 p-0.5">
               <button
                 type="button"
-                onClick={() => switchKind('video')}
+                onClick={() => switchMode('dedup')}
                 disabled={busy}
-                aria-pressed={mediaKind === 'video'}
-                className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:cursor-not-allowed ${mediaKind === 'video' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+                aria-pressed={appMode === 'dedup'}
+                className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:cursor-not-allowed ${appMode === 'dedup' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
               >
-                <Film className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">视频</span>
+                <ScanSearch className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">查重</span>
               </button>
               <button
                 type="button"
-                onClick={() => switchKind('image')}
+                onClick={() => switchMode('convert')}
                 disabled={busy}
-                aria-pressed={mediaKind === 'image'}
-                className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:cursor-not-allowed ${mediaKind === 'image' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+                aria-pressed={appMode === 'convert'}
+                className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:cursor-not-allowed ${appMode === 'convert' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
               >
-                <ImageIcon className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">图片</span>
+                <Wand2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">转换</span>
               </button>
             </div>
+            {appMode === 'dedup' && (
+              <div className="flex h-8 items-center rounded-full border border-slate-200/80 bg-white/70 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => switchKind('video')}
+                  disabled={busy}
+                  aria-pressed={mediaKind === 'video'}
+                  className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:cursor-not-allowed ${mediaKind === 'video' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+                >
+                  <Film className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">视频</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchKind('image')}
+                  disabled={busy}
+                  aria-pressed={mediaKind === 'image'}
+                  className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:cursor-not-allowed ${mediaKind === 'image' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+                >
+                  <ImageIcon className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">图片</span>
+                </button>
+              </div>
+            )}
             <ThemeSwitcher />
             <button
               type="button"
@@ -461,10 +546,14 @@ export default function App() {
         <div className="mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 sm:mb-5">
           <div>
             <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-slate-950 sm:text-[26px]">
-              {mediaKind === 'image' ? '本地图片查重' : '本地视频查重'}
+              {appMode === 'convert'
+                ? '视频格式转换'
+                : mediaKind === 'image' ? '本地图片查重' : '本地视频查重'}
             </h1>
             <p className="mt-1 text-xs leading-5 text-slate-500">
-              {mediaKind === 'image' ? '上传图片、比对重复画面，审核后再清理。' : '上传视频、比对重复内容，审核后再清理。'}
+              {appMode === 'convert'
+                ? '在本地批量转码、无损换壳或提取音频，全部处理不上传云端。'
+                : mediaKind === 'image' ? '上传图片、比对重复画面，审核后再清理。' : '上传视频、比对重复内容，审核后再清理。'}
             </p>
           </div>
         </div>
@@ -490,6 +579,8 @@ export default function App() {
           </div>
         )}
 
+        {appMode === 'dedup' && (
+          <>
         <div className="grid items-stretch gap-4 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <SourcePanel key={sourceRevision} kind={mediaKind} disabled={busy} removedFiles={removedFiles} onSourceChange={setSource} />
           <ScanConfigPanel
@@ -536,10 +627,14 @@ export default function App() {
             />
           </div>
         )}
+          </>
+        )}
+
+        {appMode === 'convert' && <ConvertPanel />}
       </main>
 
       <footer className="mx-auto max-w-7xl px-4 pb-4 pt-1 text-center text-xs text-slate-400 sm:px-6 lg:px-8">
-        Media Dedup Studio · 所有文件处理均在你的本地工作区完成
+        media-forge-studio · 所有文件处理均在你的本地工作区完成
       </footer>
 
       {confirmOpen && (
