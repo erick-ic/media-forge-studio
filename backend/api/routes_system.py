@@ -27,16 +27,19 @@ def health():
 
 @router.get("/info")
 def system_info(request: Request):
-    """转换模式的环境自检：FFmpeg 版本、硬件编码器、输出目录与磁盘空间。"""
+    """转换模式的环境自检：FFmpeg/Pillow 版本、编码能力、输出目录与磁盘空间。"""
     settings = request.app.state.settings
     conv = load_conversion_settings(settings)
     output_dir = Path(conv["output_dir"]).expanduser()
+    image_output_dir = Path(conv["image_output_dir"]).expanduser()
     disk = probe_disk(output_dir)
     return {
         **request.app.state.ffmpeg_info,
         "output_dir": str(output_dir),
+        "image_output_dir": str(image_output_dir),
         "max_concurrent_hw": conv["max_concurrent_hw"],
         "max_concurrent_sw": conv["max_concurrent_sw"],
+        "max_concurrent_image": conv["max_concurrent_image"],
         "disk_free_bytes": disk["disk_free_bytes"],
         "disk_total_bytes": disk["disk_total_bytes"],
     }

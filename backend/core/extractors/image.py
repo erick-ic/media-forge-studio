@@ -3,6 +3,13 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+try:
+    import pillow_heif
+
+    pillow_heif.register_heif_opener()
+except ImportError:
+    pass
+
 from backend.core.cancellation import check_cancelled
 
 

@@ -130,7 +130,7 @@ export default function GroupCard({ kind, group, index, selected, disabled, onTo
                   checked={checked}
                   disabled={disabled || cleaned}
                   onChange={() => onToggle(group.id, member.file_id)}
-                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 text-accent-text focus:ring-accent disabled:cursor-not-allowed disabled:opacity-40"
+                  className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-accent focus:ring-accent disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label={`将 ${member.name} 纳入清理`}
                 />
                 <div className="min-w-0 flex-1">
@@ -141,10 +141,10 @@ export default function GroupCard({ kind, group, index, selected, disabled, onTo
                   </div>
                   {member.source_path && (
                     <div className="mt-1 flex items-center gap-2 text-xs">
-                      <span className="shrink-0 text-slate-400">上传路径</span>
+                      <span className="shrink-0 text-slate-400">原始路径</span>
                       <button
                         type="button"
-                        disabled={disabled}
+                        disabled={disabled || cleaned}
                         onClick={() => onOpen(member.file_id, 'source')}
                         title={`在文件管理器中显示原始文件：${member.source_path}`}
                         aria-label={`在文件管理器中显示原始文件 ${member.name}`}

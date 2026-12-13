@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
+  FileImage,
   FileVideo2,
   LoaderCircle,
   ScanLine,
@@ -10,11 +11,12 @@ import {
   TerminalSquare,
 } from 'lucide-react';
 import { formatLogTime, isCancelledStatus, isFailedStatus, isSuccessfulStatus } from '../lib/format';
-import type { LogItem, ScanJob } from '../types';
+import type { LogItem, MediaKind, ScanJob } from '../types';
 
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'closed';
 
 interface ScanProgressProps {
+  kind: MediaKind;
   job: ScanJob | null;
   logs: LogItem[];
   active: boolean;
@@ -24,7 +26,7 @@ interface ScanProgressProps {
   onStop: () => void;
 }
 
-export default function ScanProgress({ job, logs, active, connection, canStop, stopping, onStop }: ScanProgressProps) {
+export default function ScanProgress({ kind, job, logs, active, connection, canStop, stopping, onStop }: ScanProgressProps) {
   const logContainer = useRef<HTMLDivElement>(null);
   const [showLogs, setShowLogs] = useState(false);
   const total = job?.total_files ?? 0;
@@ -135,7 +137,9 @@ export default function ScanProgress({ job, logs, active, connection, canStop, s
 
         {(active || stopping) && (
           <div className="mt-4 flex items-center gap-2 text-xs">
-            <FileVideo2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            {kind === 'image'
+              ? <FileImage className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              : <FileVideo2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />}
             <span className="shrink-0 text-slate-400">当前文件</span>
             <span className="min-w-0 flex-1 truncate font-mono text-slate-600" title={job?.current_file ?? undefined}>
               {job?.current_file || '等待任务调度…'}

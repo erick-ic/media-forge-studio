@@ -13,7 +13,11 @@ from backend.api import (
     routes_system,
 )
 from backend.config import Settings
-from backend.core.converter.environment import probe_hardware_encoders, probe_versions
+from backend.core.converter.environment import (
+    probe_hardware_encoders,
+    probe_image_environment,
+    probe_versions,
+)
 from backend.core.converter.queue import ConversionQueue
 from backend.core.image_pipeline import ImageScanPipeline
 from backend.core.pipeline import ScanPipeline
@@ -38,10 +42,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.database = Database(settings.database_path)
     app.state.repository = Repository(app.state.database)
     app.state.conversion_repository = ConversionRepository(app.state.database)
-    # 启动时探测一次 FFmpeg 环境（版本与硬件编码器），避免每次请求都调用 ffmpeg
+    # 启动时探测一次 FFmpeg 与图片编码环境，避免每次请求重复探测
     app.state.ffmpeg_info = {
         **probe_versions(),
         "hardware_encoders": probe_hardware_encoders(),
+        **probe_image_environment(),
     }
     app.state.events = EventBus()
     app.state.upload_tracker = UploadTracker()

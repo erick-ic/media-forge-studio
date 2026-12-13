@@ -4,7 +4,9 @@ import {
   CheckCircle2,
   Clock,
   Eraser,
+  FileImage,
   FileVideo2,
+  FileX2,
   Folder,
   Gauge,
   LoaderCircle,
@@ -15,9 +17,10 @@ import {
 import ConfirmDialog from './ConfirmDialog';
 import { api, conversionEventsPath, getErrorMessage } from '../lib/api';
 import { formatDuration, formatSize } from '../lib/format';
-import type { ConversionJob, ConversionStatus } from '../types';
+import type { ConversionJob, ConversionStatus, MediaKind } from '../types';
 
 interface JobQueueProps {
+  kind: MediaKind;
   // 外部入队后递增，触发立即刷新列表。
   revision: number;
 }
@@ -55,7 +58,7 @@ function sizeDelta(source: number | null, output: number | null) {
   return pct;
 }
 
-export default function JobQueue({ revision }: JobQueueProps) {
+export default function JobQueue({ kind, revision }: JobQueueProps) {
   const [jobs, setJobs] = useState<ConversionJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -67,7 +70,7 @@ export default function JobQueue({ revision }: JobQueueProps) {
 
   const fetchJobs = useCallback(async () => {
     try {
-      const { jobs: list } = await api.getConversions();
+      const { jobs: list } = await api.getConversions(kind);
       setJobs(list);
       setError('');
     } catch (reason) {
@@ -75,23 +78,41 @@ export default function JobQueue({ revision }: JobQueueProps) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [kind]);
 
   // 挂载与外部 revision 变化时刷新。
   useEffect(() => {
     void fetchJobs();
   }, [fetchJobs, revision]);
 
-  // 有活动任务时轮询兜底（覆盖 SSE 重连空窗与外部状态变化）。
+  // 从 Finder 等外部窗口切回页面时自动刷新，及时感知输出文件是否被手动删除或移动。
+  useEffect(() => {
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') void fetchJobs();
+    };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [fetchJobs]);
+
+  // 有活动任务时轮询兜底（覆盖 SSE 重连空窗、排队转运行以及批量图片快速完成）。
   const hasActive = jobs.some((job) => isActive(job.status));
   useEffect(() => {
     if (!hasActive) return;
-    const id = window.setInterval(() => void fetchJobs(), 2500);
+    const id = window.setInterval(() => void fetchJobs(), kind === 'image' ? 1200 : 2500);
     return () => window.clearInterval(id);
-  }, [hasActive, fetchJobs]);
+  }, [hasActive, fetchJobs, kind]);
 
-  // 为每个活动任务单独订阅 SSE，获得即时进度。
-  const activeKey = jobs.filter((job) => isActive(job.status)).map((job) => job.id).sort().join(',');
+  // 仅对正在运行的前 4 个任务建立 SSE，避免批量入队几十上百张图片时占满浏览器 HTTP/1.1 的 6 连接上限导致接口卡死。
+  const activeKey = jobs
+    .filter((job) => job.status === 'running')
+    .slice(0, 4)
+    .map((job) => job.id)
+    .sort()
+    .join(',');
   useEffect(() => {
     const sources = sourcesRef.current;
     const wanted = new Set(activeKey ? activeKey.split(',') : []);
@@ -204,6 +225,7 @@ export default function JobQueue({ revision }: JobQueueProps) {
         await api.revealConversion(id);
       } catch (reason) {
         setError(`无法在 Finder 中显示：${getErrorMessage(reason)}`);
+        void fetchJobs();
       }
     });
   };
@@ -241,10 +263,11 @@ export default function JobQueue({ revision }: JobQueueProps) {
   }
 
   if (jobs.length === 0) {
+    const EmptyIcon = kind === 'image' ? FileImage : FileVideo2;
     return (
       <section className="panel flex flex-col items-center justify-center px-4 py-10 text-center sm:p-5">
-        <FileVideo2 className="mb-2 h-6 w-6 text-slate-300" />
-        <p className="text-[13px] font-medium text-slate-500">暂无转换任务</p>
+        <EmptyIcon className="mb-2 h-6 w-6 text-slate-300" />
+        <p className="text-[13px] font-medium text-slate-500">暂无{kind === 'image' ? '图片' : '视频'}转换任务</p>
         <p className="mt-1 text-[11px] text-slate-400">选择文件与预设后加入队列，任务会在这里实时更新。</p>
       </section>
     );
@@ -288,6 +311,7 @@ export default function JobQueue({ revision }: JobQueueProps) {
           const progress = Math.min(100, Math.max(0, job.progress ?? 0));
           const delta = sizeDelta(job.source_size, job.output_size);
           const itemBusy = busy.has(job.id);
+          const outputMissing = job.status === 'completed' && job.output_exists === false;
           return (
             <li key={job.id} className="rounded-2xl border border-white/60 bg-white/60 p-4">
               <div className="flex items-start gap-3">
@@ -295,6 +319,12 @@ export default function JobQueue({ revision }: JobQueueProps) {
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="truncate text-[13px] font-medium text-slate-800" title={job.source_path}>{fileName(job.source_path)}</p>
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${STATUS_TONE[job.status]}`}>{STATUS_LABEL[job.status]}</span>
+                    {outputMissing && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-600">
+                        <FileX2 className="h-2.5 w-2.5" />
+                        文件已删除
+                      </span>
+                    )}
                   </div>
                   {job.stage && active && (
                     <p className="mt-0.5 truncate text-[11px] text-slate-400">{job.stage}</p>
@@ -302,7 +332,15 @@ export default function JobQueue({ revision }: JobQueueProps) {
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   {job.status === 'completed' && (
-                    <button type="button" onClick={() => reveal(job.id)} disabled={itemBusy} title="在 Finder 中显示" className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"><Folder className="h-3.5 w-3.5" /></button>
+                    <button
+                      type="button"
+                      onClick={() => reveal(job.id)}
+                      disabled={itemBusy || outputMissing}
+                      title={outputMissing ? '输出文件已被删除或移动' : '在 Finder 中显示'}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      <Folder className="h-3.5 w-3.5" />
+                    </button>
                   )}
                   {active && (
                     <button type="button" onClick={() => cancel(job.id)} disabled={itemBusy} title="取消" className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40"><Square className="h-3.5 w-3.5" /></button>
@@ -341,9 +379,16 @@ export default function JobQueue({ revision }: JobQueueProps) {
               </div>
 
               {job.status === 'completed' && job.output_path && (
-                <p className="mt-2 flex items-center gap-1 truncate text-[11px] text-emerald-600" title={job.output_path}>
-                  <CheckCircle2 className="h-3 w-3 shrink-0" /> 已输出到 {job.output_path}
-                </p>
+                outputMissing ? (
+                  <p className="mt-2 flex items-center gap-1 truncate text-[11px] text-slate-400" title={`${job.output_path}（文件已删除或被移动）`}>
+                    <FileX2 className="h-3 w-3 shrink-0 text-slate-400" />
+                    <span className="truncate line-through">{job.output_path}</span>
+                  </p>
+                ) : (
+                  <p className="mt-2 flex items-center gap-1 truncate text-[11px] text-emerald-600" title={job.output_path}>
+                    <CheckCircle2 className="h-3 w-3 shrink-0" /> 已输出到 {job.output_path}
+                  </p>
+                )
               )}
               {job.error && (
                 <p className="mt-2 text-[11px] leading-5 text-red-600">{job.error}</p>

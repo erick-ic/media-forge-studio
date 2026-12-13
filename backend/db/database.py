@@ -49,6 +49,13 @@ class Database:
             self._connection.execute(
                 "ALTER TABLE scan_jobs ADD COLUMN kind TEXT NOT NULL DEFAULT 'video'"
             )
+        if not has_column("conversion_jobs", "media_kind"):
+            self._connection.execute(
+                "ALTER TABLE conversion_jobs ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'video'"
+            )
+        self._connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_conversion_jobs_kind ON conversion_jobs(media_kind)"
+        )
 
     @contextmanager
     def transaction(self):

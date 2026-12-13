@@ -43,6 +43,7 @@ class ConversionRepository:
         preset_id: str,
         options: dict[str, Any],
         *,
+        media_kind: str = "video",
         output_path: str | None = None,
         source_size: int | None = None,
         duration_sec: float | None = None,
@@ -50,12 +51,13 @@ class ConversionRepository:
         job_id = uuid.uuid4().hex
         self.db.execute(
             """INSERT INTO conversion_jobs
-            (id, source_path, output_path, preset_id, options_json,
+            (id, media_kind, source_path, output_path, preset_id, options_json,
              status, stage, progress, source_size, duration_sec,
              log_tail_json, created_at)
-            VALUES (?, ?, ?, ?, ?, 'queued', 'queued', 0, ?, ?, '[]', ?)""",
+            VALUES (?, ?, ?, ?, ?, ?, 'queued', 'queued', 0, ?, ?, '[]', ?)""",
             (
                 job_id,
+                media_kind,
                 source_path,
                 output_path,
                 preset_id,
@@ -71,10 +73,16 @@ class ConversionRepository:
         row = self.db.fetchone("SELECT * FROM conversion_jobs WHERE id = ?", (job_id,))
         return self._row_to_dict(row) if row else None
 
-    def list(self) -> list[dict[str, Any]]:
-        rows = self.db.fetchall(
-            "SELECT * FROM conversion_jobs ORDER BY created_at DESC"
-        )
+    def list(self, media_kind: str | None = None) -> list[dict[str, Any]]:
+        if media_kind:
+            rows = self.db.fetchall(
+                "SELECT * FROM conversion_jobs WHERE media_kind = ? ORDER BY created_at DESC",
+                (media_kind,),
+            )
+        else:
+            rows = self.db.fetchall(
+                "SELECT * FROM conversion_jobs ORDER BY created_at DESC"
+            )
         return [self._row_to_dict(row) for row in rows]
 
     def update(self, job_id: str, **fields: Any) -> None:

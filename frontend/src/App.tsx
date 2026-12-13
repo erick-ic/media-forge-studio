@@ -32,6 +32,10 @@ function makeLog(log: ScanLog): LogItem {
 
 const APP_MODE_STORAGE_KEY = 'media-forge:app-mode';
 
+function mediaKindStorageKey(mode: AppMode): string {
+  return `media-forge:media-kind:${mode}`;
+}
+
 // 刷新后保持当前模式，避免从转换模式被重置回查重模式
 function readStoredAppMode(): AppMode {
   try {
@@ -43,11 +47,26 @@ function readStoredAppMode(): AppMode {
   return 'dedup';
 }
 
+// 刷新后按模式分别保持「视频 / 图片」选择，互不覆盖
+function readStoredMediaKind(mode: AppMode): MediaKind {
+  try {
+    const stored = localStorage.getItem(mediaKindStorageKey(mode));
+    if (stored === 'video' || stored === 'image') return stored;
+  } catch {
+    // 隐私模式下存储不可用时使用默认类型
+  }
+  return 'video';
+}
+
 export default function App() {
   const [appMode, setAppMode] = useState<AppMode>(readStoredAppMode);
-  const [mediaKind, setMediaKind] = useState<MediaKind>('video');
+  const [kindByMode, setKindByMode] = useState<Record<AppMode, MediaKind>>(() => ({
+    dedup: readStoredMediaKind('dedup'),
+    convert: readStoredMediaKind('convert'),
+  }));
+  const mediaKind = kindByMode[appMode];
   const [source, setSource] = useState<ScanSource | null>(null);
-  const [config, setConfig] = useState<ScanConfig>(defaultScanConfig('video'));
+  const [config, setConfig] = useState<ScanConfig>(() => defaultScanConfig(readStoredMediaKind('dedup')));
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<ScanJob | null>(null);
   const [groups, setGroups] = useState<DuplicateGroup[]>([]);
@@ -68,11 +87,13 @@ export default function App() {
   const [cacheCleaning, setCacheCleaning] = useState(false);
   const [cacheNotice, setCacheNotice] = useState('');
   const [sourceRevision, setSourceRevision] = useState(0);
+  const [convertRevision, setConvertRevision] = useState(0);
+  const [sourceImporting, setSourceImporting] = useState(false);
   const [removedFiles, setRemovedFiles] = useState<Set<string>>(new Set());
   const progressRef = useRef<HTMLDivElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
 
-  const busy = starting || active || stopping || cacheCleaning;
+  const busy = starting || active || stopping || cleaning || cacheCleaning || sourceImporting;
 
   useEffect(() => {
     try {
@@ -81,6 +102,48 @@ export default function App() {
       // 隐私模式下存储失败不影响使用
     }
   }, [appMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(mediaKindStorageKey('dedup'), kindByMode.dedup);
+      localStorage.setItem(mediaKindStorageKey('convert'), kindByMode.convert);
+    } catch {
+      // 隐私模式下存储失败不影响使用
+    }
+  }, [kindByMode]);
+
+  const resetToInitialState = () => {
+    if (busy) return;
+    try {
+      localStorage.removeItem(APP_MODE_STORAGE_KEY);
+      localStorage.removeItem(mediaKindStorageKey('dedup'));
+      localStorage.removeItem(mediaKindStorageKey('convert'));
+      localStorage.removeItem('media-forge:convert-state');
+      localStorage.removeItem('media-forge:convert-state:video');
+      localStorage.removeItem('media-forge:convert-state:image');
+    } catch {
+      // 隐私模式下忽略存储异常
+    }
+    setAppMode('dedup');
+    setKindByMode({ dedup: 'video', convert: 'video' });
+    setConfig(defaultScanConfig('video'));
+    setSource(null);
+    setSourceRevision((revision) => revision + 1);
+    setConvertRevision((revision) => revision + 1);
+    setJobId(null);
+    setJob(null);
+    setGroups([]);
+    setLogs([]);
+    setSelected(new Set());
+    setRemovedFiles(new Set());
+    setResultsReady(false);
+    setActive(false);
+    setConnection('closed');
+    setError('');
+    setNotice(null);
+    setCacheNotice('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const switchMode = (mode: AppMode) => {
     if (mode === appMode) return;
@@ -98,6 +161,8 @@ export default function App() {
       setResultsReady(false);
       setActive(false);
       setConnection('closed');
+    } else {
+      setConfig(defaultScanConfig(kindByMode.dedup));
     }
     setError('');
     setNotice(null);
@@ -106,18 +171,20 @@ export default function App() {
 
   const switchKind = (kind: MediaKind) => {
     if (kind === mediaKind || busy) return;
-    setMediaKind(kind);
-    setConfig(defaultScanConfig(kind));
-    setSource(null);
-    setSourceRevision((revision) => revision + 1);
-    setJobId(null);
-    setJob(null);
-    setGroups([]);
-    setLogs([]);
-    setSelected(new Set());
-    setResultsReady(false);
-    setActive(false);
-    setConnection('closed');
+    setKindByMode((current) => ({ ...current, [appMode]: kind }));
+    if (appMode === 'dedup') {
+      setConfig(defaultScanConfig(kind));
+      setSource(null);
+      setSourceRevision((revision) => revision + 1);
+      setJobId(null);
+      setJob(null);
+      setGroups([]);
+      setLogs([]);
+      setSelected(new Set());
+      setResultsReady(false);
+      setActive(false);
+      setConnection('closed');
+    }
     setError('');
     setNotice(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -456,8 +523,15 @@ export default function App() {
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b border-white/50 bg-white/60 backdrop-blur-2xl">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white shadow-sm">
+          <button
+            type="button"
+            onClick={resetToInitialState}
+            disabled={busy}
+            title="重置并恢复初始状态"
+            aria-label="重置并恢复初始状态"
+            className="group flex items-center gap-3 rounded-xl py-1 pr-2 text-left transition hover:opacity-85 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white shadow-sm transition group-hover:scale-[1.03]">
               <svg viewBox="0 0 24 24" fill="none" className="h-[18px] w-[18px]" aria-hidden="true">
                 <g transform="scale(0.6)">
                   <g transform="translate(1 1)">
@@ -474,7 +548,7 @@ export default function App() {
               </svg>
             </div>
             <p className="text-[13px] font-semibold tracking-tight text-slate-900">media-forge-studio</p>
-          </div>
+          </button>
           <div className="flex items-center gap-2">
             <div className="flex h-8 items-center rounded-full border border-slate-200/80 bg-white/70 p-0.5">
               <button
@@ -498,30 +572,28 @@ export default function App() {
                 <span className="hidden sm:inline">转换</span>
               </button>
             </div>
-            {appMode === 'dedup' && (
-              <div className="flex h-8 items-center rounded-full border border-slate-200/80 bg-white/70 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => switchKind('video')}
-                  disabled={busy}
-                  aria-pressed={mediaKind === 'video'}
-                  className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:cursor-not-allowed ${mediaKind === 'video' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
-                >
-                  <Film className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">视频</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchKind('image')}
-                  disabled={busy}
-                  aria-pressed={mediaKind === 'image'}
-                  className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:cursor-not-allowed ${mediaKind === 'image' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
-                >
-                  <ImageIcon className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">图片</span>
-                </button>
-              </div>
-            )}
+            <div className="flex h-8 items-center rounded-full border border-slate-200/80 bg-white/70 p-0.5">
+              <button
+                type="button"
+                onClick={() => switchKind('video')}
+                disabled={busy}
+                aria-pressed={mediaKind === 'video'}
+                className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:cursor-not-allowed ${mediaKind === 'video' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+              >
+                <Film className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">视频</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => switchKind('image')}
+                disabled={busy}
+                aria-pressed={mediaKind === 'image'}
+                className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:cursor-not-allowed ${mediaKind === 'image' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">图片</span>
+              </button>
+            </div>
             <ThemeSwitcher />
             <button
               type="button"
@@ -547,13 +619,15 @@ export default function App() {
           <div>
             <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-slate-950 sm:text-[26px]">
               {appMode === 'convert'
-                ? '视频格式转换'
+                ? mediaKind === 'image' ? '图片格式转换' : '视频格式转换'
                 : mediaKind === 'image' ? '本地图片查重' : '本地视频查重'}
             </h1>
             <p className="mt-1 text-xs leading-5 text-slate-500">
               {appMode === 'convert'
-                ? '在本地批量转码、无损换壳或提取音频，全部处理不上传云端。'
-                : mediaKind === 'image' ? '上传图片、比对重复画面，审核后再清理。' : '上传视频、比对重复内容，审核后再清理。'}
+                ? mediaKind === 'image'
+                  ? '在本地批量转换图片格式、缩放尺寸与压缩画质，全部处理不上传云端。'
+                  : '在本地批量转码、无损换壳或提取音频，全部处理不上传云端。'
+                : mediaKind === 'image' ? '导入图片、比对重复画面，审核后再清理。' : '导入视频、比对重复内容，审核后再清理。'}
             </p>
           </div>
         </div>
@@ -582,7 +656,14 @@ export default function App() {
         {appMode === 'dedup' && (
           <>
         <div className="grid items-stretch gap-4 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-          <SourcePanel key={sourceRevision} kind={mediaKind} disabled={busy} removedFiles={removedFiles} onSourceChange={setSource} />
+          <SourcePanel
+            key={sourceRevision}
+            kind={mediaKind}
+            disabled={busy}
+            removedFiles={removedFiles}
+            onSourceChange={setSource}
+            onBusyChange={setSourceImporting}
+          />
           <ScanConfigPanel
             kind={mediaKind}
             config={config}
@@ -597,6 +678,7 @@ export default function App() {
         {(starting || active || job) && (
           <div ref={progressRef} className="mt-4 scroll-mt-20">
             <ScanProgress
+              kind={mediaKind}
               job={job}
               logs={logs}
               active={busy}
@@ -630,7 +712,7 @@ export default function App() {
           </>
         )}
 
-        {appMode === 'convert' && <ConvertPanel />}
+        {appMode === 'convert' && <ConvertPanel key={`${mediaKind}-${convertRevision}`} kind={mediaKind} />}
       </main>
 
       <footer className="mx-auto max-w-7xl px-4 pb-4 pt-1 text-center text-xs text-slate-400 sm:px-6 lg:px-8">

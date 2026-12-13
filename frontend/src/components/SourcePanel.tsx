@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   FileImage,
@@ -18,9 +18,10 @@ interface SourcePanelProps {
   disabled: boolean;
   removedFiles: Set<string>;
   onSourceChange: (source: ScanSource | null) => void;
+  onBusyChange?: (busy: boolean) => void;
 }
 
-export default function SourcePanel({ kind, disabled, removedFiles, onSourceChange }: SourcePanelProps) {
+export default function SourcePanel({ kind, disabled, removedFiles, onSourceChange, onBusyChange }: SourcePanelProps) {
   const noun = kind === 'image' ? '图片' : '视频';
   const FileIcon = kind === 'image' ? FileImage : FileVideo2;
   const [uploaded, setUploaded] = useState<UploadResult | null>(null);
@@ -28,6 +29,22 @@ export default function SourcePanel({ kind, disabled, removedFiles, onSourceChan
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const eventsRef = useRef<EventSource | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      eventsRef.current?.close();
+      eventsRef.current = null;
+      onBusyChange?.(false);
+    };
+  }, [onBusyChange]);
+
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
 
   useEffect(() => {
     if (!notice) return;
@@ -41,8 +58,11 @@ export default function SourcePanel({ kind, disabled, removedFiles, onSourceChan
     setNotice('');
     setProgress(null);
     const uploadId = crypto.randomUUID().replace(/-/g, '');
+    eventsRef.current?.close();
     const events = new EventSource(api.uploadEventsPath(uploadId));
+    eventsRef.current = events;
     events.addEventListener('progress', (event) => {
+      if (!mountedRef.current) return;
       try {
         setProgress(JSON.parse((event as MessageEvent<string>).data) as UploadProgress);
       } catch {
@@ -52,9 +72,11 @@ export default function SourcePanel({ kind, disabled, removedFiles, onSourceChan
     events.addEventListener('complete', () => events.close());
     try {
       const result = await api.importNative(uploadId, kind);
+      if (!mountedRef.current) return;
       setUploaded(result);
       onSourceChange({ type: 'upload', upload_id: result.upload_id });
     } catch (reason) {
+      if (!mountedRef.current) return;
       const message = getErrorMessage(reason);
       setUploaded(null);
       if (message === '已取消选择') setNotice(message);
@@ -62,8 +84,11 @@ export default function SourcePanel({ kind, disabled, removedFiles, onSourceChan
       onSourceChange(null);
     } finally {
       events.close();
-      setBusy(false);
-      setProgress(null);
+      if (eventsRef.current === events) eventsRef.current = null;
+      if (mountedRef.current) {
+        setBusy(false);
+        setProgress(null);
+      }
     }
   };
 
@@ -96,7 +121,7 @@ export default function SourcePanel({ kind, disabled, removedFiles, onSourceChan
           </div>
           <div>
             <div className="mb-0.5 text-[11px] font-semibold tracking-[0.16em] text-slate-400">步骤 01</div>
-            <h2 id="source-title" className="text-base font-semibold tracking-tight text-slate-900">上传{noun}</h2>
+            <h2 id="source-title" className="text-base font-semibold tracking-tight text-slate-900">导入{noun}</h2>
           </div>
         </div>
       </div>
@@ -128,7 +153,7 @@ export default function SourcePanel({ kind, disabled, removedFiles, onSourceChan
             {copying
               ? <LoaderCircle className="mb-1.5 h-5 w-5 animate-spin text-accent-text" />
               : <UploadCloud className="mb-1.5 h-5 w-5 text-slate-400" />}
-            <p className="text-[13px] font-medium text-slate-700">{copying ? `正在导入${noun}` : `尚未选择${noun}`}</p>
+            <p className="text-[13px] font-medium text-slate-700">{copying ? `正在导入${noun}` : `尚未导入${noun}`}</p>
             {copying && progress?.current_file ? (
               <p className="mt-1 w-full truncate text-[11px] text-slate-400" title={progress.current_file}>{progress.current_file}</p>
             ) : !copying && (
@@ -158,7 +183,7 @@ export default function SourcePanel({ kind, disabled, removedFiles, onSourceChan
           onClick={() => (uploaded ? reselect() : void importFiles())}
           aria-label={copying
             ? `正在导入 ${progress?.copied_files ?? 0} / ${progress?.total_files ?? 0} 个${noun}`
-            : uploaded ? `重新选择${noun}` : `选择${noun}或文件夹`}
+            : uploaded ? `重新导入${noun}` : `导入${noun}或文件夹`}
           className="primary-button relative w-full overflow-hidden rounded-lg"
         >
           {copying && (
@@ -176,7 +201,7 @@ export default function SourcePanel({ kind, disabled, removedFiles, onSourceChan
             <span className="truncate">
               {copying
                 ? `正在导入 ${progress?.copied_files ?? 0} / ${progress?.total_files ?? 0} 个${noun} · ${percent}%`
-                : uploaded ? '重新选择' : `选择${noun}`}
+                : uploaded ? '重新导入' : `导入${noun}`}
             </span>
           </span>
         </button>

@@ -8,8 +8,13 @@ MediaKind = Literal["video", "image"]
 
 
 def default_conversion_output_dir() -> Path:
-    """转换产物的默认输出目录（用户可在设置中覆盖）。"""
+    """视频转换产物的默认输出目录（用户可在设置中覆盖）。"""
     return Path.home() / "Downloads" / "ConvertedVideos"
+
+
+def default_image_conversion_output_dir() -> Path:
+    """图片转换产物的默认输出目录（用户可在设置中覆盖）。"""
+    return Path.home() / "Downloads" / "ConvertedImages"
 
 
 class Settings:

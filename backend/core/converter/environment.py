@@ -78,3 +78,14 @@ def probe_disk(output_dir: Path) -> dict[str, Any]:
         return {"disk_free_bytes": usage.free, "disk_total_bytes": usage.total}
     except OSError:
         return {"disk_free_bytes": None, "disk_total_bytes": None}
+
+
+def probe_image_environment() -> dict[str, Any]:
+    """返回 Pillow 版本与图片格式编解码能力。"""
+    from PIL import Image
+    from .image_runner import probe_image_capabilities
+
+    return {
+        "pillow_version": Image.__version__,
+        "image_capabilities": probe_image_capabilities(),
+    }

@@ -90,7 +90,7 @@ export interface CleanupResult {
   error: string | null;
 }
 
-// ---- 视频转换模式 ----
+// ---- 媒体转换模式（视频 / 图片） ----
 
 export type AppMode = 'dedup' | 'convert';
 
@@ -102,7 +102,24 @@ export type ConversionStatus =
   | 'cancelled'
   | 'interrupted';
 
-export type EncoderKind = 'remux' | 'hw' | 'sw' | 'audio';
+export type EncoderKind = 'remux' | 'hw' | 'sw' | 'audio' | 'image';
+
+export interface ImageProbeInfo {
+  format: string | null;
+  width: number;
+  height: number;
+  mode: string;
+  has_alpha: boolean;
+  frames: number;
+}
+
+export interface ImportProgress {
+  stage: 'selecting' | 'probing';
+  processed: number;
+  total: number;
+  percent: number;
+  current_file: string | null;
+}
 
 export interface MediaProbe {
   path: string;
@@ -125,6 +142,7 @@ export interface MediaProbe {
     bitrate: number | null;
   }>;
   remux_eligible: boolean;
+  image?: ImageProbeInfo | null;
 }
 
 export interface ConversionPreset {
@@ -133,23 +151,35 @@ export interface ConversionPreset {
   description: string;
   extension: string;
   encoder_kind: EncoderKind;
+  media_kind: MediaKind;
   /** 预设推荐音频策略：copy / aac / null（无音频） */
   default_audio: 'copy' | 'aac' | null;
+  supports_quality?: boolean;
+  supports_lossless?: boolean;
+  supports_alpha?: boolean;
   available: boolean;
 }
 
 export interface ConversionOptions {
+  // 视频选项
   resolution?: number | null;
   quality?: number | null;
   audio?: 'copy' | 'aac' | 'mute' | null;
   start?: number | null;
   end?: number | null;
+  // 图片选项
+  max_side?: number | null;
+  lossless?: boolean;
+  keep_metadata?: boolean;
+  background?: string;
 }
 
 export interface ConversionJob {
   id: string;
+  media_kind?: MediaKind;
   source_path: string;
   output_path: string | null;
+  output_exists?: boolean | null;
   preset_id: string;
   options: ConversionOptions;
   status: ConversionStatus;
@@ -169,8 +199,10 @@ export interface ConversionJob {
 
 export interface ConversionSettings {
   output_dir: string;
+  image_output_dir: string;
   max_concurrent_hw: number;
   max_concurrent_sw: number;
+  max_concurrent_image: number;
 }
 
 export interface SystemInfo {
@@ -179,9 +211,13 @@ export interface SystemInfo {
   ffprobe_path: string | null;
   ffprobe_version: string | null;
   hardware_encoders: string[];
+  pillow_version?: string | null;
+  image_capabilities?: Record<string, boolean>;
   output_dir: string;
+  image_output_dir?: string;
   max_concurrent_hw: number;
   max_concurrent_sw: number;
+  max_concurrent_image?: number;
   disk_free_bytes: number | null;
   disk_total_bytes: number | null;
 }

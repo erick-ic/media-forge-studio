@@ -12,15 +12,23 @@ class Preset:
     label: str
     description: str
     extension: str
-    # remux=无损换壳 / hw=硬件编码 / sw=软件编码 / audio=仅提取音频
+    # remux=无损换壳 / hw=硬件编码 / sw=软件编码 / audio=仅提取音频 / image=图片转换
     encoder_kind: str
     video_encoder: str | None
+    # video | image
+    media_kind: str = "video"
+    # Pillow 目标格式名（仅图片预设使用）
+    image_format: str | None = None
     # MP4 / MOV 写入完成后移动 moov  atom，便于流式播放
     faststart: bool = False
     # HEVC 硬编必须打 hvc1 标签，否则 QuickTime 等不认
     hvc1_tag: bool = False
     # 默认音频策略：copy 直接复制 / aac 转码 / None 表示该预设无音频
     default_audio: str | None = "copy"
+    # 图片预设能力标记，供前端按需展示参数控件
+    supports_quality: bool = True
+    supports_lossless: bool = False
+    supports_alpha: bool = True
 
 
 PRESETS: dict[str, Preset] = {
@@ -100,6 +108,119 @@ PRESETS: dict[str, Preset] = {
         encoder_kind="audio",
         video_encoder=None,
         default_audio=None,
+    ),
+    # ---- 图片格式转换预设 ----
+    "img_jpeg": Preset(
+        id="img_jpeg",
+        label="JPEG（通用压缩）",
+        description="兼容性最好的照片格式，体积小，透明区域自动铺底色",
+        extension=".jpg",
+        encoder_kind="image",
+        video_encoder=None,
+        media_kind="image",
+        image_format="JPEG",
+        default_audio=None,
+        supports_quality=True,
+        supports_lossless=False,
+        supports_alpha=False,
+    ),
+    "img_png": Preset(
+        id="img_png",
+        label="PNG（无损透明）",
+        description="无损压缩并完整保留透明通道，适合截图、图标与设计稿",
+        extension=".png",
+        encoder_kind="image",
+        video_encoder=None,
+        media_kind="image",
+        image_format="PNG",
+        default_audio=None,
+        supports_quality=False,
+        supports_lossless=False,
+        supports_alpha=True,
+    ),
+    "img_webp": Preset(
+        id="img_webp",
+        label="WebP（现代网页）",
+        description="体积明显小于 JPEG/PNG，支持透明通道与无损模式",
+        extension=".webp",
+        encoder_kind="image",
+        video_encoder=None,
+        media_kind="image",
+        image_format="WEBP",
+        default_audio=None,
+        supports_quality=True,
+        supports_lossless=True,
+        supports_alpha=True,
+    ),
+    "img_avif": Preset(
+        id="img_avif",
+        label="AVIF（极致压缩）",
+        description="新一代高压缩率格式，同等画质体积最小，支持透明与无损",
+        extension=".avif",
+        encoder_kind="image",
+        video_encoder=None,
+        media_kind="image",
+        image_format="AVIF",
+        default_audio=None,
+        supports_quality=True,
+        supports_lossless=True,
+        supports_alpha=True,
+    ),
+    "img_heic": Preset(
+        id="img_heic",
+        label="HEIC（Apple 高效）",
+        description="macOS / iOS 原生高效图像格式，画质细腻且体积小",
+        extension=".heic",
+        encoder_kind="image",
+        video_encoder=None,
+        media_kind="image",
+        image_format="HEIF",
+        default_audio=None,
+        supports_quality=True,
+        supports_lossless=True,
+        supports_alpha=True,
+    ),
+    "img_tiff": Preset(
+        id="img_tiff",
+        label="TIFF（无损归档）",
+        description="Deflate 无损压缩，保留细节与透明通道，适合后期与归档",
+        extension=".tiff",
+        encoder_kind="image",
+        video_encoder=None,
+        media_kind="image",
+        image_format="TIFF",
+        default_audio=None,
+        supports_quality=False,
+        supports_lossless=False,
+        supports_alpha=True,
+    ),
+    "img_bmp": Preset(
+        id="img_bmp",
+        label="BMP（无压缩位图）",
+        description="未压缩 RGB 位图，适合老旧软件或嵌入式工具读取",
+        extension=".bmp",
+        encoder_kind="image",
+        video_encoder=None,
+        media_kind="image",
+        image_format="BMP",
+        default_audio=None,
+        supports_quality=False,
+        supports_lossless=False,
+        supports_alpha=False,
+    ),
+    "img_ico": Preset(
+        id="img_ico",
+        label="ICO（多尺寸图标）",
+        description="自动生成多档尺寸（最高 256×256），适合应用与网站图标",
+        extension=".ico",
+        encoder_kind="image",
+        video_encoder=None,
+        media_kind="image",
+        image_format="ICO",
+        default_audio=None,
+        supports_quality=False,
+        supports_lossless=False,
+        supports_alpha=True,
     ),
 }
 

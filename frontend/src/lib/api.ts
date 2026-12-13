@@ -129,14 +129,15 @@ export const api = {
     );
   },
 
-  // ---- 视频转换 ----
+  // ---- 媒体转换（视频 / 图片） ----
 
   getSystemInfo() {
     return request<SystemInfo>('/system/info');
   },
 
-  getConversionPresets() {
-    return request<{ presets: ConversionPreset[] }>('/conversions/presets');
+  getConversionPresets(kind?: MediaKind) {
+    const query = kind ? `?kind=${encodeURIComponent(kind)}` : '';
+    return request<{ presets: ConversionPreset[] }>(`/conversions/presets${query}`);
   },
 
   getConversionSettings() {
@@ -158,17 +159,13 @@ export const api = {
     return request<{ path: string }>('/conversions/select-output-dir', { method: 'POST' });
   },
 
-  importNativeForConversion() {
-    return request<{ files: MediaProbe[] }>('/conversions/import-native', { method: 'POST' });
-  },
-
-  uploadForConversion(files: File[]) {
-    const form = new FormData();
-    files.forEach((file) => form.append('files', file));
-    return request<{ files: MediaProbe[] }>('/conversions/upload', {
-      method: 'POST',
-      body: form,
-    });
+  importNativeForConversion(kind: MediaKind = 'video', importId?: string) {
+    const params = new URLSearchParams({ kind });
+    if (importId) params.set('import_id', importId);
+    return request<{ files: MediaProbe[] }>(
+      `/conversions/import-native?${params.toString()}`,
+      { method: 'POST' },
+    );
   },
 
   createConversionJobs(paths: string[], presetId: string, options: ConversionOptions) {
@@ -178,8 +175,9 @@ export const api = {
     );
   },
 
-  getConversions() {
-    return request<{ jobs: ConversionJob[] }>('/conversions');
+  getConversions(kind?: MediaKind) {
+    const query = kind ? `?kind=${encodeURIComponent(kind)}` : '';
+    return request<{ jobs: ConversionJob[] }>(`/conversions${query}`);
   },
 
   getConversion(jobId: string) {
@@ -210,6 +208,10 @@ export const api = {
 
 export function conversionEventsPath(jobId: string) {
   return `/api/conversions/${encodeURIComponent(jobId)}/events`;
+}
+
+export function conversionImportEventsPath(importId: string) {
+  return `/api/conversions/imports/${encodeURIComponent(importId)}/events`;
 }
 
 export function conversionDownloadPath(jobId: string) {
