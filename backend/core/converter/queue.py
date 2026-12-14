@@ -149,10 +149,32 @@ class ConversionQueue:
                     job["preset_id"], job["options"],
                     job["source_path"], job["output_path"],
                 )
-                run_conversion(
-                    job_id, args, job["output_path"],
-                    job.get("duration_sec"), self.repo, self.events, cancel_event,
+                prevent_bloat = bool(
+                    job["options"].get("prevent_bloat", preset.task_mode == "compress")
                 )
+                if prevent_bloat:
+                    run_conversion(
+                        job_id,
+                        args,
+                        job["output_path"],
+                        job.get("duration_sec"),
+                        self.repo,
+                        self.events,
+                        cancel_event,
+                        source_path=job["source_path"],
+                        source_size=job.get("source_size"),
+                        prevent_bloat=True,
+                    )
+                else:
+                    run_conversion(
+                        job_id,
+                        args,
+                        job["output_path"],
+                        job.get("duration_sec"),
+                        self.repo,
+                        self.events,
+                        cancel_event,
+                    )
         except Exception as exc:  # noqa: BLE001 - 兜底，避免调度线程崩溃导致队列卡死
             message = str(exc)[-500:]
             self.repo.update(

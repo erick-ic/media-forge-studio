@@ -7,11 +7,17 @@ import type {
   DuplicateGroup,
   MediaKind,
   MediaProbe,
+  NamingActionResult,
+  NamingJob,
+  NamingSettings,
+  NamingStatusResponse,
+  NamingVideoCandidate,
   ScanConfig,
   ScanJob,
   ScanSource,
   FileOpenAction,
   SystemInfo,
+  TaskMode,
   UploadResult,
 } from '../types';
 
@@ -129,15 +135,21 @@ export const api = {
     );
   },
 
-  // ---- 媒体转换（视频 / 图片） ----
+  // ---- 媒体转换 / 压缩（视频 / 图片） ----
 
-  getSystemInfo() {
-    return request<SystemInfo>('/system/info');
+  getSystemInfo(kind?: MediaKind, mode: TaskMode = 'convert') {
+    const params = new URLSearchParams();
+    if (kind) params.set('kind', kind);
+    if (mode !== 'convert') params.set('mode', mode);
+    const query = params.toString() ? `?${params.toString()}` : '';
+    return request<SystemInfo>(`/system/info${query}`);
   },
 
-  getConversionPresets(kind?: MediaKind) {
-    const query = kind ? `?kind=${encodeURIComponent(kind)}` : '';
-    return request<{ presets: ConversionPreset[] }>(`/conversions/presets${query}`);
+  getConversionPresets(kind?: MediaKind, mode: TaskMode = 'convert') {
+    const params = new URLSearchParams();
+    if (kind) params.set('kind', kind);
+    params.set('mode', mode);
+    return request<{ presets: ConversionPreset[] }>(`/conversions/presets?${params.toString()}`);
   },
 
   getConversionSettings() {
@@ -175,8 +187,11 @@ export const api = {
     );
   },
 
-  getConversions(kind?: MediaKind) {
-    const query = kind ? `?kind=${encodeURIComponent(kind)}` : '';
+  getConversions(kind?: MediaKind, mode?: TaskMode) {
+    const params = new URLSearchParams();
+    if (kind) params.set('kind', kind);
+    if (mode) params.set('mode', mode);
+    const query = params.toString() ? `?${params.toString()}` : '';
     return request<{ jobs: ConversionJob[] }>(`/conversions${query}`);
   },
 
@@ -204,7 +219,118 @@ export const api = {
       { method: 'POST' },
     );
   },
+
+  // ---- 智能视频命名 ----
+
+  getNamingStatus() {
+    return request<NamingStatusResponse>('/naming/status');
+  },
+
+  updateNamingSettings(patch: Partial<NamingSettings>) {
+    return request<NamingSettings>('/naming/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+  },
+
+  pickLocalMediaForNaming(kind: MediaKind = 'video') {
+    return request<{ cancelled: boolean; files: NamingVideoCandidate[] }>(
+      `/naming/pick?kind=${encodeURIComponent(kind)}`,
+      { method: 'POST' },
+    );
+  },
+
+  inspectLocalMediaForNaming(paths: string[], kind: MediaKind = 'video') {
+    return request<{ files: NamingVideoCandidate[] }>('/naming/inspect', jsonBody({ paths, kind }));
+  },
+
+  createNamingJobs(payload: {
+    paths: string[];
+    kind?: MediaKind;
+    model?: string;
+    language?: string;
+    style?: string;
+    auto_frame_count?: boolean;
+    frame_count?: number;
+    max_length?: number;
+    template?: string;
+    custom_prompt?: string;
+  }) {
+    return request<{ jobs: NamingJob[] }>('/naming/jobs', jsonBody(payload));
+  },
+
+  getNamingJobs(kind?: MediaKind) {
+    const query = kind ? `?kind=${encodeURIComponent(kind)}` : '';
+    return request<{ jobs: NamingJob[] }>(`/naming/jobs${query}`);
+  },
+
+  updateNamingJobFilename(jobId: string, suggestedFilename: string) {
+    return request<{ job: NamingJob }>(`/naming/jobs/${encodeURIComponent(jobId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ suggested_filename: suggestedFilename }),
+    });
+  },
+
+  cancelNamingJob(jobId: string) {
+    return request<{ job: NamingJob }>(`/naming/jobs/${encodeURIComponent(jobId)}/cancel`, {
+      method: 'POST',
+    });
+  },
+
+  stopAllNamingJobs(kind?: MediaKind) {
+    const query = kind ? `?kind=${encodeURIComponent(kind)}` : '';
+    return request<{ stopped_count: number; jobs: NamingJob[] }>(`/naming/stop${query}`, {
+      method: 'POST',
+    });
+  },
+
+  retryNamingJob(jobId: string) {
+    return request<{ job: NamingJob }>(`/naming/jobs/${encodeURIComponent(jobId)}/retry`, {
+      method: 'POST',
+    });
+  },
+
+  applyNamingRenames(jobIds: string[], overrides: Record<string, string> = {}) {
+    return request<{ results: NamingActionResult[] }>(
+      '/naming/apply',
+      jsonBody({ job_ids: jobIds, overrides }),
+    );
+  },
+
+  undoNamingRenames(jobIds: string[]) {
+    return request<{ results: NamingActionResult[] }>(
+      '/naming/undo',
+      jsonBody({ job_ids: jobIds }),
+    );
+  },
+
+  revealNamingFile(jobId: string) {
+    return request<{ status: string; path: string }>(
+      `/naming/jobs/${encodeURIComponent(jobId)}/reveal`,
+      { method: 'POST' },
+    );
+  },
+
+  deleteNamingJob(jobId: string) {
+    return request<{ status: string; job_id: string }>(
+      `/naming/jobs/${encodeURIComponent(jobId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  clearFinishedNamingJobs(kind?: MediaKind) {
+    const query = kind ? `?kind=${encodeURIComponent(kind)}` : '';
+    return request<{ status: string; deleted_count: number }>(`/naming/jobs${query}`, {
+      method: 'DELETE',
+    });
+  },
 };
+
+export function namingJobEventsPath(jobId: string) {
+  return `/api/naming/jobs/${encodeURIComponent(jobId)}/events`;
+}
 
 export function conversionEventsPath(jobId: string) {
   return `/api/conversions/${encodeURIComponent(jobId)}/events`;
@@ -216,6 +342,16 @@ export function conversionImportEventsPath(importId: string) {
 
 export function conversionDownloadPath(jobId: string) {
   return `/api/conversions/${encodeURIComponent(jobId)}/download`;
+}
+
+export function conversionPreviewPath(
+  jobId: string,
+  side: 'source' | 'output',
+  frame = false,
+) {
+  const params = new URLSearchParams({ side });
+  if (frame) params.set('frame', '1');
+  return `/api/conversions/${encodeURIComponent(jobId)}/preview?${params.toString()}`;
 }
 
 export function getErrorMessage(error: unknown) {

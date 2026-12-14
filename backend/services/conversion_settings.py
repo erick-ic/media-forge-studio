@@ -10,7 +10,9 @@ from typing import Any
 from backend.config import (
     Settings,
     default_conversion_output_dir,
+    default_image_compression_output_dir,
     default_image_conversion_output_dir,
+    default_video_compression_output_dir,
 )
 
 _SETTINGS_FILENAME = "conversion_settings.json"
@@ -18,6 +20,8 @@ _SETTINGS_FILENAME = "conversion_settings.json"
 DEFAULT_CONVERSION_SETTINGS: dict[str, Any] = {
     "output_dir": str(default_conversion_output_dir()),
     "image_output_dir": str(default_image_conversion_output_dir()),
+    "compress_output_dir": str(default_video_compression_output_dir()),
+    "compress_image_output_dir": str(default_image_compression_output_dir()),
     # 硬件编码 / 无损换壳的最大并发数（1–4）
     "max_concurrent_hw": 2,
     # 软件编码的最大并发数（1–4），软编吃满 CPU，默认保守为 1
@@ -52,6 +56,8 @@ def load_conversion_settings(settings: Settings) -> dict[str, Any]:
             pass
     data["output_dir"] = str(Path(str(data["output_dir"])).expanduser())
     data["image_output_dir"] = str(Path(str(data["image_output_dir"])).expanduser())
+    data["compress_output_dir"] = str(Path(str(data["compress_output_dir"])).expanduser())
+    data["compress_image_output_dir"] = str(Path(str(data["compress_image_output_dir"])).expanduser())
     data["max_concurrent_hw"] = _clamp(
         data.get("max_concurrent_hw"), 1, 4, DEFAULT_CONVERSION_SETTINGS["max_concurrent_hw"]
     )
@@ -74,6 +80,12 @@ def save_conversion_settings(settings: Settings, payload: dict[str, Any]) -> dic
         current["output_dir"] = str(Path(str(payload["output_dir"])).expanduser())
     if "image_output_dir" in payload and payload["image_output_dir"]:
         current["image_output_dir"] = str(Path(str(payload["image_output_dir"])).expanduser())
+    if "compress_output_dir" in payload and payload["compress_output_dir"]:
+        current["compress_output_dir"] = str(Path(str(payload["compress_output_dir"])).expanduser())
+    if "compress_image_output_dir" in payload and payload["compress_image_output_dir"]:
+        current["compress_image_output_dir"] = str(
+            Path(str(payload["compress_image_output_dir"])).expanduser()
+        )
     if "max_concurrent_hw" in payload:
         current["max_concurrent_hw"] = _clamp(
             payload["max_concurrent_hw"], 1, 4, current["max_concurrent_hw"]

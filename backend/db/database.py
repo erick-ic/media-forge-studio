@@ -33,6 +33,11 @@ class Database:
                 SET status = 'interrupted', error = '服务重启，转换任务中断'
                 WHERE status IN ('queued', 'running')"""
             )
+            self._connection.execute(
+                """UPDATE naming_jobs
+                SET status = 'interrupted', error = '服务重启，命名分析中断'
+                WHERE status IN ('queued', 'running')"""
+            )
             self._connection.commit()
 
     def _migrate(self) -> None:
@@ -55,6 +60,17 @@ class Database:
             )
         self._connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_conversion_jobs_kind ON conversion_jobs(media_kind)"
+        )
+        if not has_column("naming_jobs", "media_kind"):
+            self._connection.execute(
+                "ALTER TABLE naming_jobs ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'video'"
+            )
+        if not has_column("naming_jobs", "progress"):
+            self._connection.execute(
+                "ALTER TABLE naming_jobs ADD COLUMN progress REAL NOT NULL DEFAULT 0"
+            )
+        self._connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_naming_jobs_kind ON naming_jobs(media_kind)"
         )
 
     @contextmanager

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Eraser, Film, Image as ImageIcon, LoaderCircle, RefreshCw, ScanSearch, Wand2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eraser, Film, Image as ImageIcon, LoaderCircle, Minimize2, RefreshCw, ScanSearch, Sparkles, Wand2, X } from 'lucide-react';
+import CompressPanel from './components/CompressPanel';
 import ConfirmDialog from './components/ConfirmDialog';
 import ConvertPanel from './components/ConvertPanel';
 import { getRecommendedKeepId, isCleanedMember } from './components/GroupCard';
+import NamingPanel from './components/NamingPanel';
 import ResultsPanel, { type OperationNotice } from './components/ResultsPanel';
 import ScanConfigPanel from './components/ScanConfigPanel';
 import ScanProgress, { type ConnectionState } from './components/ScanProgress';
@@ -40,7 +42,7 @@ function mediaKindStorageKey(mode: AppMode): string {
 function readStoredAppMode(): AppMode {
   try {
     const stored = localStorage.getItem(APP_MODE_STORAGE_KEY);
-    if (stored === 'dedup' || stored === 'convert') return stored;
+    if (stored === 'dedup' || stored === 'convert' || stored === 'compress' || stored === 'naming') return stored;
   } catch {
     // 隐私模式下存储不可用时使用默认模式
   }
@@ -63,6 +65,8 @@ export default function App() {
   const [kindByMode, setKindByMode] = useState<Record<AppMode, MediaKind>>(() => ({
     dedup: readStoredMediaKind('dedup'),
     convert: readStoredMediaKind('convert'),
+    compress: readStoredMediaKind('compress'),
+    naming: readStoredMediaKind('naming'),
   }));
   const mediaKind = kindByMode[appMode];
   const [source, setSource] = useState<ScanSource | null>(null);
@@ -107,6 +111,8 @@ export default function App() {
     try {
       localStorage.setItem(mediaKindStorageKey('dedup'), kindByMode.dedup);
       localStorage.setItem(mediaKindStorageKey('convert'), kindByMode.convert);
+      localStorage.setItem(mediaKindStorageKey('compress'), kindByMode.compress);
+      localStorage.setItem(mediaKindStorageKey('naming'), kindByMode.naming);
     } catch {
       // 隐私模式下存储失败不影响使用
     }
@@ -118,14 +124,20 @@ export default function App() {
       localStorage.removeItem(APP_MODE_STORAGE_KEY);
       localStorage.removeItem(mediaKindStorageKey('dedup'));
       localStorage.removeItem(mediaKindStorageKey('convert'));
+      localStorage.removeItem(mediaKindStorageKey('compress'));
+      localStorage.removeItem(mediaKindStorageKey('naming'));
       localStorage.removeItem('media-forge:convert-state');
       localStorage.removeItem('media-forge:convert-state:video');
       localStorage.removeItem('media-forge:convert-state:image');
+      localStorage.removeItem('media-forge:compress-state:video');
+      localStorage.removeItem('media-forge:compress-state:image');
+      localStorage.removeItem('media-forge:compress-state:v2:video');
+      localStorage.removeItem('media-forge:compress-state:v2:image');
     } catch {
       // 隐私模式下忽略存储异常
     }
     setAppMode('dedup');
-    setKindByMode({ dedup: 'video', convert: 'video' });
+    setKindByMode({ dedup: 'video', convert: 'video', compress: 'video', naming: 'video' });
     setConfig(defaultScanConfig('video'));
     setSource(null);
     setSourceRevision((revision) => revision + 1);
@@ -150,7 +162,7 @@ export default function App() {
     // 查重有活动任务时不切走，避免丢失正在进行的扫描上下文；转换任务在服务端持久化，切换不影响。
     if (busy) return;
     setAppMode(mode);
-    if (mode === 'convert') {
+    if (mode !== 'dedup') {
       setSource(null);
       setSourceRevision((revision) => revision + 1);
       setJobId(null);
@@ -571,6 +583,26 @@ export default function App() {
                 <Wand2 className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">转换</span>
               </button>
+              <button
+                type="button"
+                onClick={() => switchMode('compress')}
+                disabled={busy}
+                aria-pressed={appMode === 'compress'}
+                className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:cursor-not-allowed ${appMode === 'compress' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+              >
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">压缩</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('naming')}
+                disabled={busy}
+                aria-pressed={appMode === 'naming'}
+                className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition disabled:cursor-not-allowed ${appMode === 'naming' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-500 hover:text-slate-900'}`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">命名</span>
+              </button>
             </div>
             <div className="flex h-8 items-center rounded-full border border-slate-200/80 bg-white/70 p-0.5">
               <button
@@ -615,19 +647,33 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 sm:mb-5">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
           <div>
             <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-slate-950 sm:text-[26px]">
-              {appMode === 'convert'
-                ? mediaKind === 'image' ? '图片格式转换' : '视频格式转换'
-                : mediaKind === 'image' ? '本地图片查重' : '本地视频查重'}
+              {appMode === 'naming'
+                ? mediaKind === 'image' ? '图片智能命名' : '视频智能命名'
+                : appMode === 'compress'
+                  ? mediaKind === 'image' ? '图片体积压缩' : '视频体积压缩'
+                  : appMode === 'convert'
+                    ? mediaKind === 'image' ? '图片格式转换' : '视频格式转换'
+                    : mediaKind === 'image' ? '图片内容查重' : '视频内容查重'}
             </h1>
             <p className="mt-1 text-xs leading-5 text-slate-500">
-              {appMode === 'convert'
+              {appMode === 'naming'
                 ? mediaKind === 'image'
-                  ? '在本地批量转换图片格式、缩放尺寸与压缩画质，全部处理不上传云端。'
-                  : '在本地批量转码、无损换壳或提取音频，全部处理不上传云端。'
-                : mediaKind === 'image' ? '导入图片、比对重复画面，审核后再清理。' : '导入视频、比对重复内容，审核后再清理。'}
+                  ? '基于本地 Ollama 视觉模型理解图片内容，审核确认后再重命名。'
+                  : '基于本地 Ollama 视觉模型理解视频画面，审核确认后再重命名。'
+                : appMode === 'compress'
+                  ? mediaKind === 'image'
+                    ? '默认视觉无损缩减图片体积，保留广色域色彩并防止体积反涨。'
+                    : '默认视觉无损缩减视频体积，未变小时自动保留原始画质文件。'
+                  : appMode === 'convert'
+                    ? mediaKind === 'image'
+                      ? '在本地批量转换图片格式与调整尺寸，全部处理不上传云端。'
+                      : '在本地批量转码、无损换壳或提取音频，全部处理不上传云端。'
+                    : mediaKind === 'image'
+                      ? '在本地比对重复与近似图片，审核确认后安全移入回收站。'
+                      : '在本地比对重复与近似视频，审核确认后安全移入回收站。'}
             </p>
           </div>
         </div>
@@ -654,7 +700,24 @@ export default function App() {
         )}
 
         {appMode === 'dedup' && (
-          <>
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex min-h-8 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-full border border-white/75 bg-white/65 px-3.5 py-1.5 text-[11px] leading-4 text-slate-600 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-md">
+                <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  L1 字节哈希 + L2 视觉指纹
+                </span>
+                <span className="h-3 w-px bg-slate-300/70" aria-hidden="true" />
+                <span className="font-medium text-emerald-700">
+                  {mediaKind === 'image'
+                    ? `阈值 ${Math.round(config.similarity_threshold * 100)}% · ${config.max_workers} 并发`
+                    : `${config.frame_count} 帧抽样 · 阈值 ${Math.round(config.similarity_threshold * 100)}% · ${config.max_workers} 并发`}
+                </span>
+                <span className="h-3 w-px bg-slate-300/70" aria-hidden="true" />
+                <span className="text-slate-500">回收站安全清理</span>
+              </div>
+            </div>
+
         <div className="grid items-stretch gap-4 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <SourcePanel
             key={sourceRevision}
@@ -676,7 +739,7 @@ export default function App() {
         </div>
 
         {(starting || active || job) && (
-          <div ref={progressRef} className="mt-4 scroll-mt-20">
+          <div ref={progressRef} className="scroll-mt-20">
             <ScanProgress
               kind={mediaKind}
               job={job}
@@ -691,7 +754,7 @@ export default function App() {
         )}
 
         {showResults && (
-          <div ref={resultsRef} className="mt-6 scroll-mt-20">
+          <div ref={resultsRef} className="scroll-mt-20">
             <ResultsPanel
               kind={mediaKind}
               job={job}
@@ -709,10 +772,14 @@ export default function App() {
             />
           </div>
         )}
-          </>
+          </div>
         )}
 
         {appMode === 'convert' && <ConvertPanel key={`${mediaKind}-${convertRevision}`} kind={mediaKind} />}
+
+        {appMode === 'compress' && <CompressPanel key={`${mediaKind}-${convertRevision}`} kind={mediaKind} />}
+
+        {appMode === 'naming' && <NamingPanel key={mediaKind} kind={mediaKind} />}
       </main>
 
       <footer className="mx-auto max-w-7xl px-4 pb-4 pt-1 text-center text-xs text-slate-400 sm:px-6 lg:px-8">

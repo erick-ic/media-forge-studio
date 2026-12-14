@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from backend.api import (
     routes_cleanup,
     routes_conversions,
+    routes_naming,
     routes_scans,
     routes_sources,
     routes_system,
@@ -20,9 +21,11 @@ from backend.core.converter.environment import (
 )
 from backend.core.converter.queue import ConversionQueue
 from backend.core.image_pipeline import ImageScanPipeline
+from backend.core.naming.queue import NamingQueue
 from backend.core.pipeline import ScanPipeline
 from backend.db.conversion_repository import ConversionRepository
 from backend.db.database import Database
+from backend.db.naming_repository import NamingRepository
 from backend.db.repositories import Repository
 from backend.services.events import EventBus
 from backend.services.uploads import UploadTracker
@@ -42,6 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.database = Database(settings.database_path)
     app.state.repository = Repository(app.state.database)
     app.state.conversion_repository = ConversionRepository(app.state.database)
+    app.state.naming_repository = NamingRepository(app.state.database)
     # 启动时探测一次 FFmpeg 与图片编码环境，避免每次请求重复探测
     app.state.ffmpeg_info = {
         **probe_versions(),
@@ -56,17 +60,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.conversion_queue = ConversionQueue(
         app.state.conversion_repository, app.state.events, settings
     )
+    app.state.naming_queue = NamingQueue(
+        app.state.naming_repository, app.state.events, settings
+    )
 
     app.include_router(routes_system.router)
     app.include_router(routes_sources.router)
     app.include_router(routes_scans.router)
     app.include_router(routes_cleanup.router)
     app.include_router(routes_conversions.router)
+    app.include_router(routes_naming.router)
 
     @app.on_event("shutdown")
     def shutdown():
-        # 先终止所有转换子进程，再关闭扫描线程池与数据库
+        # 先终止所有转换与命名队列，再关闭扫描线程池与数据库
         app.state.conversion_queue.shutdown()
+        app.state.naming_queue.shutdown()
         app.state.scan_executor.shutdown(wait=False, cancel_futures=True)
         app.state.database.close()
 

@@ -17,11 +17,13 @@ class Preset:
     video_encoder: str | None
     # video | image
     media_kind: str = "video"
-    # Pillow 目标格式名（仅图片预设使用）
+    # convert | compress
+    task_mode: str = "convert"
+    # Pillow 目标格式名（仅图片预设使用；"KEEP" 表示保持原格式）
     image_format: str | None = None
-    # MP4 / MOV 写入完成后移动 moov  atom，便于流式播放
+    # MP4 / MOV 写入完成后移动 moov atom，便于流式播放
     faststart: bool = False
-    # HEVC 硬编必须打 hvc1 标签，否则 QuickTime 等不认
+    # HEVC 硬编/软编打 hvc1 标签，确保 QuickTime / macOS 兼容
     hvc1_tag: bool = False
     # 默认音频策略：copy 直接复制 / aac 转码 / None 表示该预设无音频
     default_audio: str | None = "copy"
@@ -222,6 +224,117 @@ PRESETS: dict[str, Preset] = {
         supports_lossless=False,
         supports_alpha=True,
     ),
+    # ---- 视频高保真压缩预设 ----
+    "compress_video_hevc_hw": Preset(
+        id="compress_video_hevc_hw",
+        label="HEVC 极速压缩（硬件加速）",
+        description="VideoToolbox 硬件编码 H.265，速度极快、高保真缩减体积，原生兼容 macOS/iOS",
+        extension=".mp4",
+        encoder_kind="hw",
+        video_encoder="hevc_videotoolbox",
+        media_kind="video",
+        task_mode="compress",
+        faststart=True,
+        hvc1_tag=True,
+        default_audio="copy",
+    ),
+    "compress_video_hevc_sw": Preset(
+        id="compress_video_hevc_sw",
+        label="HEVC 视觉无损（软件 x265）",
+        description="libx265 高效编码，同等观感下压缩率高于硬编，默认视觉无损保留细节",
+        extension=".mp4",
+        encoder_kind="sw",
+        video_encoder="libx265",
+        media_kind="video",
+        task_mode="compress",
+        faststart=True,
+        hvc1_tag=True,
+        default_audio="copy",
+    ),
+    "compress_video_h264_sw": Preset(
+        id="compress_video_h264_sw",
+        label="H.264 通用压缩（软件 x264）",
+        description="libx264 恒定画质编码，全设备与浏览器兼容，默认高保真不损画质",
+        extension=".mp4",
+        encoder_kind="sw",
+        video_encoder="libx264",
+        media_kind="video",
+        task_mode="compress",
+        faststart=True,
+        default_audio="copy",
+    ),
+    "compress_video_av1_sw": Preset(
+        id="compress_video_av1_sw",
+        label="AV1 极致压缩（软件 SVT-AV1）",
+        description="新一代 AV1 编码，同等画质体积最小，适合长期归档与空间紧张场景",
+        extension=".mkv",
+        encoder_kind="sw",
+        video_encoder="libsvtav1",
+        media_kind="video",
+        task_mode="compress",
+        default_audio="copy",
+    ),
+    # ---- 图片高保真压缩预设 ----
+    "compress_img_keep": Preset(
+        id="compress_img_keep",
+        label="保持原格式压缩（推荐）",
+        description="按输入格式（JPG/PNG/WebP/AVIF/HEIC）原样高保真瘦身，PNG 默认纯无损不降质",
+        extension="",
+        encoder_kind="image",
+        video_encoder=None,
+        media_kind="image",
+        task_mode="compress",
+        image_format="KEEP",
+        default_audio=None,
+        supports_quality=True,
+        supports_lossless=True,
+        supports_alpha=True,
+    ),
+    "compress_img_webp": Preset(
+        id="compress_img_webp",
+        label="WebP 高画质压缩",
+        description="转为 WebP 在保持视觉无损的同时大幅减小体积，完整支持透明与无损",
+        extension=".webp",
+        encoder_kind="image",
+        video_encoder=None,
+        media_kind="image",
+        task_mode="compress",
+        image_format="WEBP",
+        default_audio=None,
+        supports_quality=True,
+        supports_lossless=True,
+        supports_alpha=True,
+    ),
+    "compress_img_avif": Preset(
+        id="compress_img_avif",
+        label="AVIF 极致压缩",
+        description="新一代高压缩率图像格式，高画质下体积最小，支持透明与无损",
+        extension=".avif",
+        encoder_kind="image",
+        video_encoder=None,
+        media_kind="image",
+        task_mode="compress",
+        image_format="AVIF",
+        default_audio=None,
+        supports_quality=True,
+        supports_lossless=True,
+        supports_alpha=True,
+    ),
+    "compress_img_heic": Preset(
+        id="compress_img_heic",
+        label="HEIC 高效压缩",
+        description="Apple 生态原生高效图像格式，画质细腻、保留广色域且体积小",
+        extension=".heic",
+        encoder_kind="image",
+        video_encoder=None,
+        media_kind="image",
+        task_mode="compress",
+        image_format="HEIF",
+        default_audio=None,
+        supports_quality=True,
+        supports_lossless=True,
+        supports_alpha=True,
+    ),
 }
 
 
@@ -245,6 +358,104 @@ def _positive_number(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return number if number > 0 else None
+
+
+# 压缩档位映射（对齐 HandBrake / FFmpeg 行业标准，默认 balanced）
+_VIDEO_COMPRESS_CRF: dict[str, dict[str, int]] = {
+    "libx265": {"visually_lossless": 20, "balanced": 23, "compact": 27},
+    "libx264": {"visually_lossless": 19, "balanced": 22, "compact": 26},
+    "libsvtav1": {"visually_lossless": 26, "balanced": 30, "compact": 36},
+}
+_VIDEO_COMPRESS_HW_QUALITY: dict[str, int] = {
+    "visually_lossless": 68,
+    "balanced": 60,
+    "compact": 50,
+}
+
+
+def _build_video_compress_args(
+    preset: Preset,
+    options: dict[str, Any],
+    args: list[str],
+) -> None:
+    """构造视频高保真压缩参数，解耦转换模式的源码率对齐策略。"""
+    resolution = options.get("resolution")
+    if resolution:
+        height = int(resolution)
+        # 压缩模式仅允许降分辨率，避免低分辨率源被意外放大
+        args += ["-vf", f"scale=-2:min(ih\\,{height})"]
+
+    encoder = preset.video_encoder or "libx265"
+    args += ["-c:v", encoder]
+    if preset.hvc1_tag:
+        args += ["-tag:v", "hvc1"]
+
+    if encoder in ("libx264", "libx265"):
+        args += ["-preset", "medium"]
+    elif encoder == "libsvtav1":
+        args += ["-preset", "6"]
+
+    level = str(options.get("compression_level") or "balanced")
+    if level not in ("visually_lossless", "balanced", "compact"):
+        level = "balanced"
+
+    target_size_mb = _positive_number(options.get("target_size_mb"))
+    compression_ratio = _clamp(options.get("compression_ratio"), 10, 80)
+    duration_sec = _positive_number(options.get("duration_sec"))
+    source_bitrate = _positive_number(options.get("source_video_bitrate"))
+    audio = options.get("audio") or preset.default_audio
+    audio_bitrate_kbps = _clamp(options.get("audio_bitrate"), 64, 320) or 192
+    audio_bps = 0 if audio == "mute" else audio_bitrate_kbps * 1000
+
+    if target_size_mb and duration_sec:
+        # 留出约 4% 容器开销，并设置最低画质底线（300kbps）且不超过源码率
+        total_bps = (target_size_mb * 1024 * 1024 * 8 / duration_sec) * 0.96
+        target_bps = max(300_000, int(total_bps - audio_bps))
+        if source_bitrate:
+            target_bps = min(target_bps, int(source_bitrate))
+        args += [
+            "-b:v", str(target_bps),
+            "-maxrate", str(int(target_bps * 1.25)),
+            "-bufsize", str(target_bps * 2),
+        ]
+    elif compression_ratio is not None:
+        # 手动压缩比例（10%–80%）：按源视频码率按比例缩减，缺失源码率时平滑映射画质参数
+        keep_factor = 1.0 - compression_ratio / 100.0
+        if source_bitrate:
+            target_bps = max(300_000, int(source_bitrate * keep_factor))
+            args += [
+                "-b:v", str(target_bps),
+                "-maxrate", str(int(target_bps * 1.25)),
+                "-bufsize", str(target_bps * 2),
+            ]
+        elif preset.encoder_kind == "hw":
+            q_val = max(42, min(80, round(82 - compression_ratio * 0.45)))
+            args += ["-q:v", str(q_val)]
+        else:
+            crf = max(16, min(34, round(16 + compression_ratio * 0.22)))
+            args += ["-crf", str(crf)]
+    else:
+        custom_quality = _clamp(options.get("quality"), 1, 100)
+        if preset.encoder_kind == "hw":
+            q_val = custom_quality if custom_quality is not None else _VIDEO_COMPRESS_HW_QUALITY[level]
+            args += ["-q:v", str(q_val)]
+            # 若有源码率，给硬编设置不超过源码率的峰值上限，减少体积反涨风险
+            if source_bitrate:
+                args += ["-maxrate", str(int(source_bitrate)), "-bufsize", str(int(source_bitrate * 2))]
+        else:
+            if custom_quality is not None:
+                # 高保真区间映射：quality 100→CRF 14，quality 50→CRF 26
+                crf = max(14, min(36, round(38 - custom_quality * 0.24)))
+            else:
+                crf = _VIDEO_COMPRESS_CRF.get(encoder, _VIDEO_COMPRESS_CRF["libx264"])[level]
+            args += ["-crf", str(crf)]
+
+    if audio == "mute":
+        args += ["-an"]
+    elif audio == "aac":
+        args += ["-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", f"{audio_bitrate_kbps}k"]
+    else:
+        args += ["-c:a", "copy"]
 
 
 def build_args(
@@ -274,9 +485,11 @@ def build_args(
     quality = _clamp(options.get("quality"), 1, 100)
     audio_choice = options.get("audio")
 
-    if preset.encoder_kind == "audio":
-        # 提取音频：丢弃视频流，转 MP3
-        args += ["-vn", "-c:a", "libmp3lame", "-b:a", "192k"]
+    if preset.task_mode == "compress":
+        _build_video_compress_args(preset, options, args)
+    elif preset.encoder_kind == "audio":
+        # 提取音频：丢弃视频流，统一混音为双声道 MP3（避免多声道源导致编码器打开失败）
+        args += ["-vn", "-c:a", "libmp3lame", "-ac", "2", "-b:a", "192k"]
     elif preset.encoder_kind == "remux":
         # 无损换壳：直接复制，忽略缩放/质量等转码参数
         args += ["-c", "copy"]
@@ -309,7 +522,8 @@ def build_args(
         if audio == "mute":
             args += ["-an"]
         elif audio == "aac":
-            args += ["-c:a", "aac", "-b:a", "192k"]
+            # 统一输出 48kHz 双声道 AAC，避免非标声道布局（如 FL+FR+LFE+BC）或异常采样率导致 aac 编码器报错 -22
+            args += ["-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "192k"]
         else:
             # 默认 copy：若容器不兼容会由 ffmpeg 报错并标记任务失败
             args += ["-c:a", "copy"]

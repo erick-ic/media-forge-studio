@@ -176,7 +176,7 @@ export default function SourcePanel({ kind, disabled, removedFiles, onSourceChan
         )}
       </div>
 
-      <div className="mt-auto border-t border-white/60 pt-3.5 shrink-0">
+      <div className="mt-auto shrink-0 pt-2">
         <button
           type="button"
           disabled={disabled || busy}

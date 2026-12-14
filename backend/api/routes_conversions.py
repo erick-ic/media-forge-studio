@@ -7,16 +7,18 @@ from __future__ import annotations
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import io
 import json
 import os
 import queue
 import subprocess
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from PIL import Image, ImageOps
 from pydantic import BaseModel
 
 from backend.api.routes_sources import _native_picker_script
@@ -43,6 +45,8 @@ class CreateConversionsRequest(BaseModel):
 class UpdateSettingsRequest(BaseModel):
     output_dir: str | None = None
     image_output_dir: str | None = None
+    compress_output_dir: str | None = None
+    compress_image_output_dir: str | None = None
     max_concurrent_hw: int | None = None
     max_concurrent_sw: int | None = None
     max_concurrent_image: int | None = None
@@ -113,6 +117,8 @@ def _probe_entry(path: Path, kind: MediaKind = "video") -> dict[str, Any] | None
 
 def _preset_available(preset: presets.Preset, ffmpeg_info: dict[str, Any]) -> bool:
     if preset.media_kind == "image":
+        if preset.image_format == "KEEP":
+            return True
         caps = ffmpeg_info.get("image_capabilities") or {}
         fmt = (preset.image_format or "").lower()
         key = "heic" if fmt == "heif" else fmt
@@ -125,11 +131,13 @@ def _preset_available(preset: presets.Preset, ffmpeg_info: dict[str, Any]) -> bo
 
 
 def _enrich_job(job: dict[str, Any]) -> dict[str, Any]:
-    """实时检测已完成任务的输出文件是否仍在磁盘上，供前端展示「文件已删除」状态。"""
+    """实时检测任务源文件与输出文件是否仍在磁盘上，供前端展示状态与前后对比。"""
+    source = job.get("source_path")
     output = job.get("output_path")
+    source_exists = os.path.isfile(source) if source else False
     if job.get("status") == "completed" and output:
-        return {**job, "output_exists": os.path.isfile(output)}
-    return {**job, "output_exists": None}
+        return {**job, "source_exists": source_exists, "output_exists": os.path.isfile(output)}
+    return {**job, "source_exists": source_exists, "output_exists": None}
 
 
 def _job_or_404(request: Request, job_id: str) -> dict[str, Any]:
@@ -140,11 +148,17 @@ def _job_or_404(request: Request, job_id: str) -> dict[str, Any]:
 
 
 @router.get("/presets")
-def list_presets(request: Request, kind: MediaKind | None = Query(default=None)):
-    """返回预设清单，并标记预设在本机是否可用。可按 kind=video|image 过滤。"""
+def list_presets(
+    request: Request,
+    kind: MediaKind | None = Query(default=None),
+    mode: Literal["convert", "compress"] = Query(default="convert"),
+):
+    """返回预设清单，并标记预设在本机是否可用。可按 kind=video|image 与 mode=convert|compress 过滤。"""
     ffmpeg_info = request.app.state.ffmpeg_info
     result = []
     for preset in presets.PRESETS.values():
+        if preset.task_mode != mode:
+            continue
         if kind is not None and preset.media_kind != kind:
             continue
         result.append({
@@ -154,6 +168,7 @@ def list_presets(request: Request, kind: MediaKind | None = Query(default=None))
             "extension": preset.extension,
             "encoder_kind": preset.encoder_kind,
             "media_kind": preset.media_kind,
+            "task_mode": preset.task_mode,
             "default_audio": preset.default_audio,
             "supports_quality": preset.supports_quality,
             "supports_lossless": preset.supports_lossless,
@@ -415,8 +430,13 @@ def create_conversions(payload: CreateConversionsRequest, request: Request):
         raise HTTPException(status_code=400, detail=f"当前环境不支持预设「{preset.label}」")
     settings = request.app.state.settings
     conv_settings = load_conversion_settings(settings)
-    output_dir_key = "image_output_dir" if media_kind == "image" else "output_dir"
+    is_compress = preset.task_mode == "compress"
+    if is_compress:
+        output_dir_key = "compress_image_output_dir" if media_kind == "image" else "compress_output_dir"
+    else:
+        output_dir_key = "image_output_dir" if media_kind == "image" else "output_dir"
     output_dir = Path(conv_settings[output_dir_key]).expanduser()
+    output_suffix = "_compressed" if is_compress else "_converted"
     repo = request.app.state.conversion_repository
     queue = request.app.state.conversion_queue
     extensions = _extensions_for(request, media_kind)
@@ -469,8 +489,15 @@ def create_conversions(payload: CreateConversionsRequest, request: Request):
                 options["source_video_bitrate"] = int(source_bitrate)
             source_size = metadata.get("size")
             duration_sec = metadata.get("duration")
+            if is_compress and duration_sec:
+                options["duration_sec"] = float(duration_sec)
 
-        output = outputs.resolve_output_path(source, output_dir, preset.extension)
+        target_ext = (
+            image_runner.resolve_keep_image_extension(source)
+            if media_kind == "image" and preset.image_format == "KEEP"
+            else preset.extension
+        )
+        output = outputs.resolve_output_path(source, output_dir, target_ext, suffix=output_suffix)
         job_id = repo.create(
             str(source),
             preset.id,
@@ -485,9 +512,20 @@ def create_conversions(payload: CreateConversionsRequest, request: Request):
     return {"jobs": created, "errors": errors}
 
 
+def _job_task_mode(job: dict[str, Any]) -> str:
+    preset = presets.PRESETS.get(job.get("preset_id") or "")
+    return preset.task_mode if preset else "convert"
+
+
 @router.get("")
-def list_conversions(request: Request, kind: MediaKind | None = Query(default=None)):
+def list_conversions(
+    request: Request,
+    kind: MediaKind | None = Query(default=None),
+    mode: Literal["convert", "compress"] | None = Query(default=None),
+):
     jobs = request.app.state.conversion_repository.list(media_kind=kind)
+    if mode is not None:
+        jobs = [job for job in jobs if _job_task_mode(job) == mode]
     return {"jobs": [_enrich_job(job) for job in jobs]}
 
 
@@ -543,6 +581,58 @@ def reveal_conversion(job_id: str, request: Request):
     except OSError as error:
         raise HTTPException(status_code=500, detail=f"无法打开 Finder: {error}") from error
     return {"status": "revealed", "path": output}
+
+
+_BROWSER_NATIVE_IMAGE_EXTS = {".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".webp", ".avif", ".gif"}
+
+
+@router.get("/{job_id}/preview")
+def preview_conversion(
+    job_id: str,
+    request: Request,
+    side: Literal["source", "output"] = Query(default="output"),
+    frame: bool = Query(default=False),
+):
+    """返回任务源文件或输出文件的预览流，用于前后对比（不接受任意路径）。"""
+    job = _job_or_404(request, job_id)
+    raw_path = job.get("source_path") if side == "source" else job.get("output_path")
+    if not raw_path or not Path(raw_path).is_file():
+        raise HTTPException(status_code=404, detail="预览文件不存在或已被移除")
+    path = Path(raw_path)
+    media_kind = job.get("media_kind") or "video"
+
+    if media_kind == "image":
+        if path.suffix.lower() in _BROWSER_NATIVE_IMAGE_EXTS:
+            return FileResponse(path)
+        # HEIC / TIFF / BMP 等浏览器不一定原生支持的格式，实时转为无损 PNG 预览
+        try:
+            with Image.open(path) as img:
+                transposed = ImageOps.exif_transpose(img)
+                if transposed.mode not in ("RGB", "RGBA"):
+                    transposed = transposed.convert("RGBA" if "A" in transposed.mode else "RGB")
+                buf = io.BytesIO()
+                transposed.save(buf, format="PNG")
+            return Response(content=buf.getvalue(), media_type="image/png")
+        except Exception as error:
+            raise HTTPException(status_code=500, detail=f"无法生成图片预览: {error}") from error
+
+    # 视频：默认直接流式返回（支持 Range 拖动）；frame=true 时抽取中间关键帧做无损 PNG 静态对比
+    if not frame:
+        return FileResponse(path)
+
+    duration = job.get("duration_sec") or 0
+    seek_sec = max(0.0, float(duration) * 0.5) if duration and duration > 0.5 else 0.0
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error"]
+    if seek_sec > 0:
+        cmd += ["-ss", f"{seek_sec:.3f}"]
+    cmd += ["-i", str(path), "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"]
+    try:
+        completed = subprocess.run(cmd, capture_output=True, timeout=15, check=False)
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as error:
+        raise HTTPException(status_code=500, detail="无法抽取视频对比帧") from error
+    if completed.returncode != 0 or not completed.stdout:
+        raise HTTPException(status_code=500, detail="视频帧抽取失败")
+    return Response(content=completed.stdout, media_type="image/png")
 
 
 @router.get("/{job_id}/download")

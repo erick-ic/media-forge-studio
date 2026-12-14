@@ -3,9 +3,11 @@
 仅在应用启动时调用一次（版本与编码器列表），输出目录与磁盘空间按请求实时计算。
 所有 subprocess 调用均使用参数数组（shell=False）。
 """
+import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -70,14 +72,59 @@ def probe_hardware_encoders() -> list[str]:
     return sorted(names)
 
 
+def _existing_ancestor(path: Path) -> Path:
+    """向上查找首个已存在的目录，避免多层未创建目录导致 statvfs 失败。"""
+    current = path.expanduser()
+    while not current.exists():
+        parent = current.parent
+        if parent == current:
+            break
+        current = parent
+    return current
+
+
+def _macos_available_capacity(target: Path) -> int | None:
+    """读取 macOS 访达同口径的可用空间（含 APFS 可自动回收的快照/缓存空间）。"""
+    if sys.platform != "darwin":
+        return None
+    script = (
+        'ObjC.import("Foundation");'
+        'const path = $.NSProcessInfo.processInfo.environment.objectForKey("TARGET_PATH");'
+        'const url = $.NSURL.fileURLWithPath(path);'
+        'const val = Ref(); const err = Ref();'
+        'const ok = url.getResourceValueForKeyError(val, $.NSURLVolumeAvailableCapacityForImportantUsageKey, err);'
+        'if (ok && val[0]) { String(ObjC.unwrap(val[0])); } else { ""; }'
+    )
+    try:
+        result = subprocess.run(
+            ["osascript", "-l", "JavaScript", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+            env={**os.environ, "TARGET_PATH": str(target)},
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return None
+    if result.returncode != 0:
+        return None
+    text = result.stdout.strip()
+    if text.isdigit():
+        value = int(text)
+        return value if value > 0 else None
+    return None
+
+
 def probe_disk(output_dir: Path) -> dict[str, Any]:
-    """返回输出目录所在卷的剩余/总字节数；目录不存在时回退到父目录。"""
-    target = output_dir if output_dir.exists() else output_dir.parent
+    """返回输出目录所在卷的可用/总字节数；目录不存在时逐级向上回退，macOS 对齐访达口径。"""
+    target = _existing_ancestor(output_dir)
     try:
         usage = shutil.disk_usage(target)
-        return {"disk_free_bytes": usage.free, "disk_total_bytes": usage.total}
     except OSError:
         return {"disk_free_bytes": None, "disk_total_bytes": None}
+    macos_free = _macos_available_capacity(target)
+    free_bytes = macos_free if macos_free is not None else usage.free
+    return {"disk_free_bytes": free_bytes, "disk_total_bytes": usage.total}
 
 
 def probe_image_environment() -> dict[str, Any]:

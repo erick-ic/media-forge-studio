@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  Columns2,
   Eraser,
   FileImage,
   FileVideo2,
@@ -14,13 +15,15 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import CompareModal from './CompareModal';
 import ConfirmDialog from './ConfirmDialog';
 import { api, conversionEventsPath, getErrorMessage } from '../lib/api';
 import { formatDuration, formatSize } from '../lib/format';
-import type { ConversionJob, ConversionStatus, MediaKind } from '../types';
+import type { ConversionJob, ConversionStatus, MediaKind, TaskMode } from '../types';
 
 interface JobQueueProps {
   kind: MediaKind;
+  mode?: TaskMode;
   // 外部入队后递增，触发立即刷新列表。
   revision: number;
 }
@@ -58,11 +61,14 @@ function sizeDelta(source: number | null, output: number | null) {
   return pct;
 }
 
-export default function JobQueue({ kind, revision }: JobQueueProps) {
+export default function JobQueue({ kind, mode = 'convert', revision }: JobQueueProps) {
+  const isCompress = mode === 'compress';
+  const actionLabel = isCompress ? '压缩' : '转换';
   const [jobs, setJobs] = useState<ConversionJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [pendingDelete, setPendingDelete] = useState<ConversionJob | null>(null);
+  const [comparingJob, setComparingJob] = useState<ConversionJob | null>(null);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [clearingRecords, setClearingRecords] = useState(false);
   const [busy, setBusy] = useState<Set<string>>(new Set());
@@ -70,7 +76,7 @@ export default function JobQueue({ kind, revision }: JobQueueProps) {
 
   const fetchJobs = useCallback(async () => {
     try {
-      const { jobs: list } = await api.getConversions(kind);
+      const { jobs: list } = await api.getConversions(kind, mode);
       setJobs(list);
       setError('');
     } catch (reason) {
@@ -78,7 +84,7 @@ export default function JobQueue({ kind, revision }: JobQueueProps) {
     } finally {
       setLoading(false);
     }
-  }, [kind]);
+  }, [kind, mode]);
 
   // 挂载与外部 revision 变化时刷新。
   useEffect(() => {
@@ -256,7 +262,7 @@ export default function JobQueue({ kind, revision }: JobQueueProps) {
       <section className="panel p-4 sm:p-5">
         <div className="flex items-center gap-2 text-xs text-slate-400">
           <LoaderCircle className="h-4 w-4 animate-spin" />
-          正在加载转换任务…
+          正在加载{actionLabel}任务…
         </div>
       </section>
     );
@@ -267,23 +273,83 @@ export default function JobQueue({ kind, revision }: JobQueueProps) {
     return (
       <section className="panel flex flex-col items-center justify-center px-4 py-10 text-center sm:p-5">
         <EmptyIcon className="mb-2 h-6 w-6 text-slate-300" />
-        <p className="text-[13px] font-medium text-slate-500">暂无{kind === 'image' ? '图片' : '视频'}转换任务</p>
-        <p className="mt-1 text-[11px] text-slate-400">选择文件与预设后加入队列，任务会在这里实时更新。</p>
+        <p className="text-[13px] font-medium text-slate-500">暂无{kind === 'image' ? '图片' : '视频'}{actionLabel}任务</p>
+        <p className="mt-1 text-[11px] text-slate-400">选择文件与{isCompress ? '压缩方案' : '预设'}后加入队列，任务会在这里实时更新。</p>
       </section>
     );
   }
 
+  const totalCount = jobs.length;
+  const runningCount = jobs.filter((job) => job.status === 'running').length;
+  const queuedCount = jobs.filter((job) => job.status === 'queued').length;
+  const activeCount = runningCount + queuedCount;
+  const completedCount = jobs.filter((job) => job.status === 'completed').length;
+  const failedCount = jobs.filter((job) => job.status === 'failed').length;
+  const cancelledCount = jobs.filter((job) => job.status === 'cancelled' || job.status === 'interrupted').length;
+
+  const overallProgress =
+    totalCount > 0
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            jobs.reduce((sum, job) => {
+              if (!isActive(job.status)) return sum + 100;
+              if (job.status === 'running') return sum + Math.min(100, Math.max(0, job.progress ?? 0));
+              return sum;
+            }, 0) / totalCount,
+          ),
+        )
+      : 0;
+
+  const allSucceeded = activeCount === 0 && totalCount > 0 && completedCount === totalCount;
+
+  const completedWithSizes = jobs.filter(
+    (job) => job.status === 'completed' && job.source_size != null && job.output_size != null,
+  );
+  const totalSourceBytes = completedWithSizes.reduce((sum, job) => sum + (job.source_size ?? 0), 0);
+  const totalOutputBytes = completedWithSizes.reduce((sum, job) => sum + (job.output_size ?? 0), 0);
+  const totalSavedBytes = totalSourceBytes - totalOutputBytes;
+  const totalSavedPct = totalSourceBytes > 0 ? Math.round((totalSavedBytes / totalSourceBytes) * 100) : 0;
+
+  const statusPill =
+    activeCount > 0
+      ? {
+          text: `${actionLabel}中`,
+          tone: 'bg-accent/10 text-accent-text',
+        }
+      : allSucceeded
+        ? {
+            text: '全部完成',
+            tone: 'bg-emerald-50 text-emerald-700',
+          }
+        : failedCount > 0
+          ? {
+              text: `含 ${failedCount} 项失败`,
+              tone: 'bg-red-50 text-red-600',
+            }
+          : {
+              text: '已结束',
+              tone: 'bg-slate-100 text-slate-600',
+            };
+
   return (
     <section className="panel p-4 sm:p-5" aria-labelledby="queue-title">
-      <div className="mb-4 flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <div className="panel-icon"><Gauge /></div>
+          <div className="panel-icon">
+            {allSucceeded ? <CheckCircle2 /> : <Gauge />}
+          </div>
           <div>
             <div className="mb-0.5 text-[11px] font-semibold tracking-[0.16em] text-slate-400">步骤 03</div>
-            <h2 id="queue-title" className="text-base font-semibold tracking-tight text-slate-900">转换进度</h2>
+            <h2 id="queue-title" className="text-base font-semibold tracking-tight text-slate-900">{actionLabel}进度</h2>
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium ${statusPill.tone}`}>
+            {activeCount > 0 && <LoaderCircle className="h-3 w-3 animate-spin" />}
+            {statusPill.text}
+          </span>
           {jobs.some((job) => !isActive(job.status)) && (
             <button
               type="button"
@@ -293,19 +359,95 @@ export default function JobQueue({ kind, revision }: JobQueueProps) {
               <Eraser className="h-3 w-3" /> 清除记录
             </button>
           )}
-          <span className="text-[11px] text-slate-400">{jobs.filter((job) => isActive(job.status)).length} 个进行中</span>
+        </div>
+      </div>
+
+      {/* 区域 A：总进度与汇总指标（复用 ScanProgress 同款三列指标风格，与下方明细形成明确层级） */}
+      <div className="mt-4">
+        <div className="flex items-end justify-between gap-4">
+          <p className="text-xs font-medium text-slate-600">
+            {activeCount > 0
+              ? `正在${actionLabel}（进行中 ${runningCount}${queuedCount > 0 ? ` · 排队 ${queuedCount}` : ''}）`
+              : allSucceeded
+                ? `全部 ${totalCount} 个任务已${actionLabel}完成`
+                : `队列已结束（完成 ${completedCount}${failedCount > 0 ? ` · 失败 ${failedCount}` : ''}${cancelledCount > 0 ? ` · 取消 ${cancelledCount}` : ''}）`}
+          </p>
+          <span className="font-mono text-xl font-semibold tracking-tight text-slate-900 tabular-nums">
+            {Math.round(overallProgress)}
+            <span className="ml-0.5 text-xs font-normal text-slate-400">%</span>
+          </span>
+        </div>
+        <div
+          className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-900/[0.07]"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(overallProgress)}
+          aria-label={`${actionLabel}总进度`}
+        >
+          <div
+            className={`h-full rounded-full transition-[width] duration-300 ${
+              failedCount === totalCount && totalCount > 0 ? 'bg-red-400' : 'accent-progress-fill'
+            }`}
+            style={{ width: `${overallProgress}%` }}
+          />
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 divide-x divide-slate-200/70 rounded-xl bg-slate-50/75 py-2.5">
+          <div className="px-3">
+            <p className="text-[11px] text-slate-400">完成进度</p>
+            <p className="mt-0.5 font-mono text-sm font-semibold text-slate-800 tabular-nums">
+              {completedCount} <span className="text-xs font-normal text-slate-400">/ {totalCount}</span>
+            </p>
+          </div>
+          <div className="px-3">
+            <p className="text-[11px] text-slate-400">总体积变化</p>
+            <p className="mt-0.5 truncate font-mono text-sm font-semibold text-slate-800 tabular-nums">
+              {completedWithSizes.length > 0
+                ? `${formatSize(totalSourceBytes)} → ${formatSize(totalOutputBytes)}`
+                : '—'}
+            </p>
+          </div>
+          <div className="px-3">
+            <p className="text-[11px] text-slate-400">{isCompress ? '累计节省' : '体积变化'}</p>
+            <p
+              className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${
+                totalSavedBytes > 0 ? 'text-emerald-600' : 'text-slate-700'
+              }`}
+            >
+              {completedWithSizes.length > 0
+                ? totalSavedBytes > 0
+                  ? `${formatSize(totalSavedBytes)} (-${totalSavedPct}%)`
+                  : totalSavedBytes < 0
+                    ? `+${formatSize(Math.abs(totalSavedBytes))}`
+                    : '持平'
+                : '—'}
+            </p>
+          </div>
         </div>
       </div>
 
       {error && (
-        <div className="mb-3 flex items-start gap-2 rounded-xl bg-red-50/90 px-3 py-2 text-xs leading-5 text-red-600 animate-enter" role="alert">
+        <div className="mt-3 flex items-start gap-2 rounded-xl bg-red-50/90 px-3 py-2 text-xs leading-5 text-red-600 animate-enter" role="alert">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span className="flex-1">{error}</span>
           <button type="button" onClick={() => setError('')} className="rounded p-0.5 text-red-400 hover:text-red-700" aria-label="关闭"><X className="h-3.5 w-3.5" /></button>
         </div>
       )}
 
-      <ul className="space-y-3">
+      {/* 区域 B：任务明细列表（已完成项不重复展示 100% 进度条，聚焦文件名、体积对比与操作） */}
+      <div className="mt-5 mb-2 flex items-center justify-between">
+        <span className="text-[11px] font-semibold tracking-wide text-slate-400">
+          任务明细（{totalCount}）
+        </span>
+        {activeCount > 0 && (
+          <span className="text-[11px] text-slate-400 tabular-nums">
+            进行中 {runningCount}{queuedCount > 0 ? ` · 排队 ${queuedCount}` : ''}
+          </span>
+        )}
+      </div>
+
+      <ul className="space-y-2">
         {jobs.map((job) => {
           const active = isActive(job.status);
           const progress = Math.min(100, Math.max(0, job.progress ?? 0));
@@ -313,12 +455,31 @@ export default function JobQueue({ kind, revision }: JobQueueProps) {
           const itemBusy = busy.has(job.id);
           const outputMissing = job.status === 'completed' && job.output_exists === false;
           return (
-            <li key={job.id} className="rounded-2xl border border-white/60 bg-white/60 p-4">
+            <li
+              key={job.id}
+              className={`rounded-2xl border px-4 py-3 transition ${
+                active
+                  ? 'border-accent/25 bg-white/80 shadow-sm'
+                  : 'border-white/60 bg-white/55'
+              }`}
+            >
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="truncate text-[13px] font-medium text-slate-800" title={job.source_path}>{fileName(job.source_path)}</p>
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${STATUS_TONE[job.status]}`}>{STATUS_LABEL[job.status]}</span>
+                    <p
+                      className={`truncate text-[13px] font-medium ${outputMissing ? 'text-slate-500' : 'text-slate-800'}`}
+                      title={job.source_path}
+                    >
+                      {fileName(job.source_path)}
+                    </p>
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${STATUS_TONE[job.status]}`}>
+                      {job.status === 'running' ? `${actionLabel}中` : STATUS_LABEL[job.status]}
+                    </span>
+                    {job.status === 'completed' && (job.stage === '已保留原画质' || job.stage === '动图保持原样') && (
+                      <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-medium text-sky-600">
+                        {job.stage}
+                      </span>
+                    )}
                     {outputMissing && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-600">
                         <FileX2 className="h-2.5 w-2.5" />
@@ -326,11 +487,67 @@ export default function JobQueue({ kind, revision }: JobQueueProps) {
                       </span>
                     )}
                   </div>
-                  {job.stage && active && (
-                    <p className="mt-0.5 truncate text-[11px] text-slate-400">{job.stage}</p>
+
+                  {/* 非活动任务：紧凑展示体积对比与输出路径，不画无意义的 100% 进度条 */}
+                  {!active && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                      {job.source_size != null && (
+                        <span className="tabular-nums">
+                          {formatSize(job.source_size)}
+                          {job.output_size != null ? ` → ${formatSize(job.output_size)}` : ''}
+                        </span>
+                      )}
+                      {delta != null && job.output_size != null && (
+                        <span
+                          title="相对源文件的体积变化：负值表示输出更小"
+                          className={`font-medium tabular-nums ${
+                            delta < 0 ? 'text-emerald-600' : delta > 0 ? 'text-amber-600' : 'text-slate-400'
+                          }`}
+                        >
+                          {delta < 0 ? `缩小 ${Math.abs(delta)}%` : delta > 0 ? `增大 ${delta}%` : '体积持平'}
+                        </span>
+                      )}
+                      {job.status === 'completed' && job.output_path && (
+                        outputMissing ? (
+                          <span
+                            className="inline-flex min-w-0 items-center gap-1 truncate text-slate-400"
+                            title={`${job.output_path}（文件已删除或被移动）`}
+                          >
+                            <span className="truncate line-through">{job.output_path}</span>
+                          </span>
+                        ) : (
+                          <span
+                            className="inline-flex min-w-0 items-center gap-1 truncate text-slate-400"
+                            title={job.output_path}
+                          >
+                            <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-500" />
+                            <span className="truncate">{job.output_path}</span>
+                          </span>
+                        )
+                      )}
+                    </div>
                   )}
                 </div>
+
                 <div className="flex shrink-0 items-center gap-1">
+                  {job.status === 'completed' && job.preset_id !== 'audio_extract' && (
+                    <button
+                      type="button"
+                      onClick={() => setComparingJob(job)}
+                      disabled={itemBusy || outputMissing || job.source_exists === false}
+                      title={
+                        outputMissing
+                          ? '输出文件已被删除或移动'
+                          : job.source_exists === false
+                            ? '源文件已不存在，无法对比'
+                            : '前后对比预览'
+                      }
+                      className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-slate-500 transition hover:bg-accent/10 hover:text-accent-text disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      <Columns2 className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">对比</span>
+                    </button>
+                  )}
                   {job.status === 'completed' && (
                     <button
                       type="button"
@@ -349,47 +566,31 @@ export default function JobQueue({ kind, revision }: JobQueueProps) {
                 </div>
               </div>
 
-              <div className="mt-3">
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className={`h-full rounded-full transition-[width] duration-300 ${job.status === 'failed' ? 'bg-red-400' : 'accent-progress-fill'}`}
-                    style={{ width: `${job.status === 'completed' ? 100 : progress}%` }}
-                  />
+              {/* 仅在排队中/进行中展示单任务实时进度条 */}
+              {active && (
+                <div className="mt-2.5">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div
+                      className="accent-progress-fill h-full rounded-full transition-[width] duration-300"
+                      style={{ width: `${progress}%` }}
+                    />
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                    <span className="font-medium tabular-nums text-slate-700">{Math.round(progress)}%</span>
+                    {job.stage && <span className="text-slate-400">{job.stage}</span>}
+                    {job.speed != null && <span className="tabular-nums">{job.speed.toFixed(2)}x</span>}
+                    {job.eta_seconds != null && job.eta_seconds > 0 && (
+                      <span className="flex items-center gap-1"><Clock className="h-3 w-3 text-slate-400" />剩余 {formatDuration(job.eta_seconds)}</span>
+                    )}
+                    {job.source_size != null && (
+                      <span className="tabular-nums">
+                        {formatSize(job.source_size)}{job.output_size != null ? ` → ${formatSize(job.output_size)}` : ''}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
-                  <span className="tabular-nums">{Math.round(progress)}%</span>
-                  {job.speed != null && active && (
-                    <span className="tabular-nums">{job.speed.toFixed(2)}x</span>
-                  )}
-                  {job.eta_seconds != null && active && job.eta_seconds > 0 && (
-                    <span className="flex items-center gap-1"><Clock className="h-3 w-3 text-slate-400" />剩余 {formatDuration(job.eta_seconds)}</span>
-                  )}
-                  {job.source_size != null && (
-                    <span>体积 {formatSize(job.source_size)}{job.output_size != null ? ` → ${formatSize(job.output_size)}` : ''}</span>
-                  )}
-                  {delta != null && job.output_size != null && (
-                    <span
-                      title="相对源文件的体积变化：负值表示输出更小"
-                      className={delta < 0 ? 'text-emerald-600' : delta > 0 ? 'text-amber-600' : 'text-slate-400'}
-                    >
-                      {delta < 0 ? `缩小 ${Math.abs(delta)}%` : delta > 0 ? `增大 ${delta}%` : '体积持平'}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {job.status === 'completed' && job.output_path && (
-                outputMissing ? (
-                  <p className="mt-2 flex items-center gap-1 truncate text-[11px] text-slate-400" title={`${job.output_path}（文件已删除或被移动）`}>
-                    <FileX2 className="h-3 w-3 shrink-0 text-slate-400" />
-                    <span className="truncate line-through">{job.output_path}</span>
-                  </p>
-                ) : (
-                  <p className="mt-2 flex items-center gap-1 truncate text-[11px] text-emerald-600" title={job.output_path}>
-                    <CheckCircle2 className="h-3 w-3 shrink-0" /> 已输出到 {job.output_path}
-                  </p>
-                )
               )}
+
               {job.error && (
                 <p className="mt-2 text-[11px] leading-5 text-red-600">{job.error}</p>
               )}
@@ -397,6 +598,10 @@ export default function JobQueue({ kind, revision }: JobQueueProps) {
           );
         })}
       </ul>
+
+      {comparingJob && (
+        <CompareModal job={comparingJob} onClose={() => setComparingJob(null)} />
+      )}
 
       {pendingDelete && (
         <ConfirmDialog

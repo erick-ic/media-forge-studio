@@ -17,6 +17,16 @@ def default_image_conversion_output_dir() -> Path:
     return Path.home() / "Downloads" / "ConvertedImages"
 
 
+def default_video_compression_output_dir() -> Path:
+    """视频压缩产物的默认输出目录（用户可在设置中覆盖）。"""
+    return Path.home() / "Downloads" / "CompressedVideos"
+
+
+def default_image_compression_output_dir() -> Path:
+    """图片压缩产物的默认输出目录（用户可在设置中覆盖）。"""
+    return Path.home() / "Downloads" / "CompressedImages"
+
+
 class Settings:
     def __init__(self, data_dir: Path | None = None) -> None:
         import os
@@ -37,6 +47,7 @@ class Settings:
         self.uploads_dir = self.data_dir / "uploads"
         self.thumbnails_dir = self.data_dir / "thumbnails"
         self.conversion_tmp_dir = self.data_dir / "conversion_tmp"
+        self.naming_thumbs_dir = self.data_dir / "naming_thumbs"
         self.frontend_dist = ROOT_DIR / "frontend" / "dist"
         self.supported_extensions = {
             ".mp4", ".m4v", ".mov", ".qt", ".mkv", ".webm", ".avi", ".divx",
@@ -53,6 +64,7 @@ class Settings:
             self.uploads_dir,
             self.thumbnails_dir,
             self.conversion_tmp_dir,
+            self.naming_thumbs_dir,
         ):
             directory.mkdir(parents=True, exist_ok=True)
 

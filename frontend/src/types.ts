@@ -90,9 +90,13 @@ export interface CleanupResult {
   error: string | null;
 }
 
-// ---- 媒体转换模式（视频 / 图片） ----
+// ---- 媒体转换 / 压缩模式（视频 / 图片） ----
 
-export type AppMode = 'dedup' | 'convert';
+export type AppMode = 'dedup' | 'convert' | 'compress' | 'naming';
+
+export type TaskMode = 'convert' | 'compress';
+
+export type CompressionLevel = 'visually_lossless' | 'balanced' | 'compact';
 
 export type ConversionStatus =
   | 'queued'
@@ -152,6 +156,7 @@ export interface ConversionPreset {
   extension: string;
   encoder_kind: EncoderKind;
   media_kind: MediaKind;
+  task_mode?: TaskMode;
   /** 预设推荐音频策略：copy / aac / null（无音频） */
   default_audio: 'copy' | 'aac' | null;
   supports_quality?: boolean;
@@ -165,19 +170,28 @@ export interface ConversionOptions {
   resolution?: number | null;
   quality?: number | null;
   audio?: 'copy' | 'aac' | 'mute' | null;
+  audio_bitrate?: number | null;
   start?: number | null;
   end?: number | null;
   // 图片选项
   max_side?: number | null;
   lossless?: boolean;
   keep_metadata?: boolean;
+  keep_icc?: boolean;
   background?: string;
+  // 压缩专用选项
+  compression_level?: CompressionLevel;
+  compression_ratio?: number | null;
+  target_size_mb?: number | null;
+  target_size_kb?: number | null;
+  prevent_bloat?: boolean;
 }
 
 export interface ConversionJob {
   id: string;
   media_kind?: MediaKind;
   source_path: string;
+  source_exists?: boolean | null;
   output_path: string | null;
   output_exists?: boolean | null;
   preset_id: string;
@@ -200,6 +214,8 @@ export interface ConversionJob {
 export interface ConversionSettings {
   output_dir: string;
   image_output_dir: string;
+  compress_output_dir: string;
+  compress_image_output_dir: string;
   max_concurrent_hw: number;
   max_concurrent_sw: number;
   max_concurrent_image: number;
@@ -215,9 +231,121 @@ export interface SystemInfo {
   image_capabilities?: Record<string, boolean>;
   output_dir: string;
   image_output_dir?: string;
+  compress_output_dir?: string;
+  compress_image_output_dir?: string;
   max_concurrent_hw: number;
   max_concurrent_sw: number;
   max_concurrent_image?: number;
   disk_free_bytes: number | null;
   disk_total_bytes: number | null;
+}
+
+// ---- 智能视频命名模式 ----
+
+export type NamingStatus =
+  | 'queued'
+  | 'running'
+  | 'ready'
+  | 'applied'
+  | 'undone'
+  | 'failed'
+  | 'cancelled'
+  | 'interrupted';
+
+export type NamingLanguage = 'zh' | 'en' | 'auto';
+export type NamingStyle = 'detailed' | 'standard';
+
+export interface OllamaModelInfo {
+  name: string;
+  size: number | null;
+  family: string | null;
+  parameter_size: string | null;
+  quantization_level: string | null;
+  is_vision: boolean;
+}
+
+export interface RecommendedModel {
+  name: string;
+  label: string;
+  command: string;
+}
+
+export interface OllamaProbe {
+  reachable: boolean;
+  base_url: string;
+  models: OllamaModelInfo[];
+  vision_models: OllamaModelInfo[];
+  recommended_models: RecommendedModel[];
+  error: string | null;
+}
+
+export interface NamingSettings {
+  ollama_base_url: string;
+  model: string;
+  language: NamingLanguage;
+  style: NamingStyle;
+  auto_frame_count: boolean;
+  frame_count: number;
+  max_length: number;
+  template: string;
+  custom_prompt: string;
+  max_concurrent_video: number;
+  max_concurrent_image: number;
+  timeout_seconds: number;
+}
+
+export interface NamingStatusResponse {
+  ollama: OllamaProbe;
+  ollama_binary: boolean;
+  settings: NamingSettings;
+}
+
+export interface NamingVideoCandidate {
+  path: string;
+  name: string;
+  size: number | null;
+  duration: number | null;
+  width: number | null;
+  height: number | null;
+  codec: string | null;
+}
+
+export interface NamingJob {
+  id: string;
+  media_kind?: MediaKind;
+  source_path: string;
+  original_name: string;
+  duration_sec: number | null;
+  width: number | null;
+  height: number | null;
+  model: string;
+  options: Record<string, unknown>;
+  status: NamingStatus;
+  stage: string;
+  progress?: number;
+  suggested_title: string | null;
+  suggested_filename: string | null;
+  summary: string | null;
+  tags: string[];
+  confidence: number | null;
+  thumbnails: string[];
+  thumbnail_urls: string[];
+  preview_url?: string | null;
+  applied_path: string | null;
+  file_exists: boolean;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  applied_at: string | null;
+}
+
+export interface NamingActionResult {
+  job_id: string;
+  status: 'applied' | 'undone' | 'skipped' | 'failed';
+  source_path?: string;
+  applied_path?: string;
+  restored_path?: string;
+  error?: string;
+  job?: NamingJob | null;
 }

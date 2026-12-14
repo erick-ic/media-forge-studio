@@ -143,4 +143,47 @@ CREATE TABLE IF NOT EXISTS conversion_jobs (
 CREATE INDEX IF NOT EXISTS idx_conversion_jobs_status ON conversion_jobs(status);
 CREATE INDEX IF NOT EXISTS idx_conversion_jobs_created ON conversion_jobs(created_at);
 
-PRAGMA user_version = 4;
+-- 智能命名任务（视频 / 图片）与重命名审计日志：与查重/转换隔离，支持预览微调与一键撤销
+CREATE TABLE IF NOT EXISTS naming_jobs (
+    id TEXT PRIMARY KEY,
+    media_kind TEXT NOT NULL DEFAULT 'video',
+    source_path TEXT NOT NULL,
+    original_name TEXT NOT NULL,
+    duration_sec REAL,
+    width INTEGER,
+    height INTEGER,
+    model TEXT NOT NULL,
+    options_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'queued',
+    stage TEXT NOT NULL DEFAULT 'queued',
+    progress REAL NOT NULL DEFAULT 0,
+    suggested_title TEXT,
+    suggested_filename TEXT,
+    summary TEXT,
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    confidence REAL,
+    thumbnails_json TEXT NOT NULL DEFAULT '[]',
+    applied_path TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    completed_at TEXT,
+    applied_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS rename_operations (
+    id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL REFERENCES naming_jobs(id) ON DELETE CASCADE,
+    source_path TEXT NOT NULL,
+    target_path TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    undone_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_naming_jobs_status ON naming_jobs(status);
+CREATE INDEX IF NOT EXISTS idx_naming_jobs_created ON naming_jobs(created_at);
+CREATE INDEX IF NOT EXISTS idx_rename_ops_job ON rename_operations(job_id);
+
+PRAGMA user_version = 5;

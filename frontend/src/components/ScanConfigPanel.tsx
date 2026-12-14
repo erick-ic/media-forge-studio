@@ -162,7 +162,7 @@ export default function ScanConfigPanel({ kind, config, sourceReady, busy, onCha
         )}
       </div>
 
-      <div className="mt-auto shrink-0 border-t border-white/60 pt-3.5">
+      <div className="mt-auto shrink-0 pt-2">
         <button type="button" className="primary-button w-full rounded-lg" disabled={!sourceReady || busy} onClick={onStart}>
           {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ScanSearch className="h-4 w-4" />}
           {busy ? '扫描进行中…' : '开始扫描'}

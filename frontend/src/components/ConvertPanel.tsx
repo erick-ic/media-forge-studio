@@ -22,7 +22,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { api, conversionImportEventsPath, getErrorMessage } from '../lib/api';
-import { formatBitrate, formatDuration, formatSize } from '../lib/format';
+import { formatBitrate, formatDiskSize, formatDuration, formatSize } from '../lib/format';
 import type {
   ConversionOptions,
   ConversionPreset,
@@ -246,7 +246,7 @@ export default function ConvertPanel({ kind }: ConvertPanelProps) {
     (async () => {
       try {
         const [info, presetResult, settingResult] = await Promise.all([
-          api.getSystemInfo(),
+          api.getSystemInfo(kind),
           api.getConversionPresets(kind),
           api.getConversionSettings(),
         ]);
@@ -496,57 +496,79 @@ export default function ConvertPanel({ kind }: ConvertPanelProps) {
   const remuxBlocked = !isImage && selectedPreset?.encoder_kind === 'remux' && files.some((file) => !file.remux_eligible);
   const canEnqueue = files.length > 0 && selectedPreset !== null && selectedPreset.available && !enqueuing && !remuxBlocked;
   const settingsDirty = settings !== null && settingsSnapshot(settings, kind) !== savedSnapshot;
+  const shortFfmpegVersion = (() => {
+    const raw = systemInfo?.ffmpeg_version?.trim();
+    if (!raw) return null;
+    const match = raw.match(/version\s+([^\s]+)/i);
+    return match ? `FFmpeg ${match[1]}` : raw.split(/\s+/).slice(0, 2).join(' ');
+  })();
 
   return (
     <div className="space-y-4">
-      {/* 环境状态条 */}
-      <div className="flex flex-wrap items-center gap-2 text-[11px]">
-        {isImage ? (
-          <>
-            <span className="flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/70 px-2.5 py-1 text-slate-600">
-              {envLoading ? (
-                <>
-                  <LoaderCircle className="h-3 w-3 animate-spin text-slate-400" />
-                  正在检测图片引擎…
-                </>
-              ) : (
-                <>
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  {systemInfo?.pillow_version ? `Pillow ${systemInfo.pillow_version}` : 'Pillow 就绪'}
-                </>
-              )}
-            </span>
-            {!envLoading && (
-              <span className="flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-600">
-                现代格式就绪：{enabledImageFormats.length > 0 ? enabledImageFormats.join(' / ') : '基础格式'}
+      {/* 统一磨砂玻璃环境状态条 */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex min-h-8 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-full border border-white/75 bg-white/65 px-3.5 py-1.5 text-[11px] leading-4 text-slate-600 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] backdrop-blur-md">
+          {isImage ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
+                {envLoading ? (
+                  <>
+                    <LoaderCircle className="h-3 w-3 animate-spin text-slate-400" />
+                    正在检测图片引擎…
+                  </>
+                ) : (
+                  <>
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    {systemInfo?.pillow_version ? `Pillow ${systemInfo.pillow_version}` : 'Pillow 就绪'}
+                  </>
+                )}
               </span>
-            )}
-          </>
-        ) : (
-          <>
-            <span className="flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/70 px-2.5 py-1 text-slate-600">
-              {envLoading ? (
+              {!envLoading && (
                 <>
-                  <LoaderCircle className="h-3 w-3 animate-spin text-slate-400" />
-                  正在检测环境…
-                </>
-              ) : (
-                <>
-                  <span className={`h-1.5 w-1.5 rounded-full ${systemInfo?.ffmpeg_version ? 'bg-emerald-500' : 'bg-red-400'}`} />
-                  {systemInfo?.ffmpeg_version ? `ffmpeg ${systemInfo.ffmpeg_version}` : '未检测到 ffmpeg'}
+                  <span className="h-3 w-px bg-slate-300/70" aria-hidden="true" />
+                  <span className="font-medium text-emerald-700">
+                    {enabledImageFormats.length > 0 ? enabledImageFormats.join(' / ') : '基础格式'}
+                  </span>
                 </>
               )}
-            </span>
-            <span className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 ${hwReady ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'}`}>
-              {hwReady ? `硬件加速就绪（${systemInfo!.hardware_encoders.length} 个编码器）` : '未检测到硬件编码器，将使用软件编码'}
-            </span>
-          </>
-        )}
-        {systemInfo?.disk_free_bytes != null && systemInfo?.disk_total_bytes != null && (
-          <span className="rounded-full bg-white/70 px-2.5 py-1 text-slate-500">
-            磁盘剩余 {formatSize(systemInfo.disk_free_bytes)}
-          </span>
-        )}
+            </>
+          ) : (
+            <>
+              <span
+                className="inline-flex items-center gap-1.5 font-medium text-slate-700"
+                title={systemInfo?.ffmpeg_version ?? undefined}
+              >
+                {envLoading ? (
+                  <>
+                    <LoaderCircle className="h-3 w-3 animate-spin text-slate-400" />
+                    正在检测环境…
+                  </>
+                ) : (
+                  <>
+                    <span className={`h-1.5 w-1.5 rounded-full ${shortFfmpegVersion ? 'bg-emerald-500' : 'bg-red-400'}`} />
+                    {shortFfmpegVersion ?? '未检测到 FFmpeg'}
+                  </>
+                )}
+              </span>
+              {!envLoading && (
+                <>
+                  <span className="h-3 w-px bg-slate-300/70" aria-hidden="true" />
+                  <span className={hwReady ? 'font-medium text-emerald-700' : 'text-slate-500'}>
+                    {hwReady ? `硬件加速（${systemInfo!.hardware_encoders.length} 编码器）` : '软件编码模式'}
+                  </span>
+                </>
+              )}
+            </>
+          )}
+          {systemInfo?.disk_free_bytes != null && systemInfo?.disk_total_bytes != null && (
+            <>
+              <span className="h-3 w-px bg-slate-300/70" aria-hidden="true" />
+              <span className="tabular-nums text-slate-500">
+                可用空间 {formatDiskSize(systemInfo.disk_free_bytes)}
+              </span>
+            </>
+          )}
+        </div>
       </div>
 
       {(error || notice) && (
@@ -668,7 +690,7 @@ export default function ConvertPanel({ kind }: ConvertPanelProps) {
             </button>
           )}
 
-          <div className="mt-auto border-t border-white/60 pt-3.5">
+          <div className="mt-auto pt-2">
             <button
               type="button"
               onClick={() => (files.length > 0 ? reselectFiles() : void importNative())}
@@ -1023,7 +1045,7 @@ export default function ConvertPanel({ kind }: ConvertPanelProps) {
       </div>
 
       <div ref={queueRef} className="scroll-mt-20">
-        <JobQueue kind={kind} revision={queueRevision} />
+        <JobQueue kind={kind} mode="convert" revision={queueRevision} />
       </div>
     </div>
   );

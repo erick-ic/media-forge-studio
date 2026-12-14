@@ -1,9 +1,10 @@
 import shutil
 from pathlib import Path
+from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 
-from backend.config import ROOT_DIR
+from backend.config import MediaKind, ROOT_DIR
 from backend.core.converter.environment import probe_disk
 from backend.core.hashing import HashCalculator
 from backend.services.batches import clear_application_caches
@@ -21,22 +22,34 @@ def health():
         "ffmpeg": shutil.which("ffmpeg") is not None,
         "ffprobe": shutil.which("ffprobe") is not None,
         "hash_algorithm": HashCalculator().algorithm,
-        "features": {"fast": True, "deep": False, "ollama": False},
+        "features": {"fast": True, "deep": False, "ollama": shutil.which("ollama") is not None},
     }
 
 
 @router.get("/info")
-def system_info(request: Request):
-    """转换模式的环境自检：FFmpeg/Pillow 版本、编码能力、输出目录与磁盘空间。"""
+def system_info(
+    request: Request,
+    kind: MediaKind = Query(default="video"),
+    mode: Literal["convert", "compress"] = Query(default="convert"),
+):
+    """转换/压缩模式的环境自检：FFmpeg/Pillow 版本、编码能力、输出目录与磁盘空间。"""
     settings = request.app.state.settings
     conv = load_conversion_settings(settings)
     output_dir = Path(conv["output_dir"]).expanduser()
     image_output_dir = Path(conv["image_output_dir"]).expanduser()
-    disk = probe_disk(output_dir)
+    compress_output_dir = Path(conv["compress_output_dir"]).expanduser()
+    compress_image_output_dir = Path(conv["compress_image_output_dir"]).expanduser()
+    if mode == "compress":
+        active_dir = compress_image_output_dir if kind == "image" else compress_output_dir
+    else:
+        active_dir = image_output_dir if kind == "image" else output_dir
+    disk = probe_disk(active_dir)
     return {
         **request.app.state.ffmpeg_info,
         "output_dir": str(output_dir),
         "image_output_dir": str(image_output_dir),
+        "compress_output_dir": str(compress_output_dir),
+        "compress_image_output_dir": str(compress_image_output_dir),
         "max_concurrent_hw": conv["max_concurrent_hw"],
         "max_concurrent_sw": conv["max_concurrent_sw"],
         "max_concurrent_image": conv["max_concurrent_image"],
